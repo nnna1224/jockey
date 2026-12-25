@@ -29,6 +29,8 @@
         ];
         CARGO_BUILD_TARGET = target;
         CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingw.stdenv.cc.targetPrefix}cc";
+        # Rust std links libpthread.a statically on windows-gnu.
+        CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-L native=${mingw.windows.pthreads}/lib";
       };
     };
 }
