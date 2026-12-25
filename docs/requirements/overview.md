@@ -25,7 +25,7 @@ JocKey は、押したキーとマウス操作を画面に重ねて表示する 
 |---|---|---|---|
 | F1 キー入力の表示 | [key-display.md](key-display.md) | 操作したキー・ショートカットが見える | R1 |
 | F2 マウス操作の表示 | [mouse-display.md](mouse-display.md) | クリック・ホイールの操作が見える | R1 |
-| F3 アプリの操作と設定ウィンドウ | [app-control.md](app-control.md) | 終了・一時停止・設定を、操作する人が迷わず行える | R1 |
+| F3 アプリの操作と設定ウィンドウ | [app-control.md](app-control.md) | 終了・一時停止・設定を、タスクトレイのメニューと設定ウィンドウから迷わず行える | R1 |
 | F4 見た目と位置の設定 | [appearance.md](appearance.md) | 録画・配信・発表の画面に合わせて、邪魔にならず読みやすく表示できる | R2 |
 | F5 連続入力のまとめ | [input-grouping.md](input-grouping.md) | 文字入力や連打が読みやすくまとまる | R2 |
 | F6 機密入力の非表示 | [privacy.md](privacy.md) | パスワードなどが録画・配信に映らない | R3 |
