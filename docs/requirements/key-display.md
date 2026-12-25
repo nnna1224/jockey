@@ -376,7 +376,7 @@ stateDiagram-v2
 |---|---|---|
 | `recognize` | `ModifierTracker`, `HeldKeys`, `SuppressedKeys`, `KeyEvent` → `ModifierTracker`, `HeldKeys`, `SuppressedKeys`, `Option<KeyStroke>` | KEY-R-4〜9, 11, 18 |
 | `resync` | その時点で OS 上で押されているキーの集合 → `SuppressedKeys`（起動時と表示停止の解除時に呼ぶ） | KEY-R-18 |
-| `held_modifiers` | `ModifierTracker` → `ModifierSet`（`Idle` は空、それ以外は `held`） | KEY-R-10 |
+| `held_modifiers` | `ModifierTracker` → `ModifierSet`（`Idle` は空、それ以外は `held`） | KEY-R-10, 18 |
 | `label` | `KeyStroke` → `KeyLabel` | KEY-R-1, 2, 5, 14 |
 | `push` | `DisplayList`, `DisplayItem` → `DisplayList` | KEY-R-3, 13 |
 | `release` | `DisplayList`, `Key`, 時刻 → `DisplayList` | KEY-R-11, 12 |
