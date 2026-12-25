@@ -345,7 +345,7 @@ stateDiagram-v2
 |---|---|
 | `Key` | 物理的なキー 1 つ。通常キー `MainKey` と修飾キー `Modifier` に分かれる |
 | `Modifier` | Ctrl・Shift・Alt・Win のいずれか |
-| `ModifierSet` | 修飾キーの集合。F2 が読む修飾キーの状態もこの型（mouse-display.md の `Modifiers`） |
+| `ModifierSet` | 修飾キーの集合。F2（mouse-display.md）が読む修飾キーの状態もこの型 |
 | `KeyEvent` | 1 回の入力イベント。`Key`・押す／離す・時刻 |
 | `KeyStroke` | 表示の単位。`Combo(ModifierSet, MainKey)` または `ModifierOnly(ModifierSet)` |
 | `KeyLabel` | `KeyStroke` を表す表示用の文字列 |
