@@ -1,0 +1,34 @@
+{
+  description = "JocKey - keystroke visualizer for Windows";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    { nixpkgs, rust-overlay, ... }:
+    let
+      system = "x86_64-linux";
+      target = "x86_64-pc-windows-gnu";
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ rust-overlay.overlays.default ];
+      };
+      mingw = pkgs.pkgsCross.mingwW64;
+      rust = pkgs.rust-bin.stable.latest.default.override { targets = [ target ]; };
+    in
+    {
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [
+          rust
+          mingw.stdenv.cc
+        ];
+        CARGO_BUILD_TARGET = target;
+        CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingw.stdenv.cc.targetPrefix}cc";
+      };
+    };
+}
