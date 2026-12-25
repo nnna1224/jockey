@@ -22,7 +22,7 @@
 |---|---|---|---|---|
 | **R1（この仕様書）** | S-KEY-3, S-KEY-4, S-KEY-6 | S-KEY-1, S-KEY-2 | S-KEY-5 | S-KEY-7 |
 | R2（F5 [input-grouping.md](input-grouping.md)） | — | 連続入力・文字入力のまとめ | — | — |
-| R2（F4 [appearance.md](appearance.md)） | — | 見た目の設定、F1 の振る舞いの設定（下の「F4 の設定項目の候補」） | 表示時間・同時表示数の設定 | — |
+| R2（F4 [appearance.md](appearance.md)） | — | 見た目の設定、F1 の振る舞いの設定（下の「F4 の設定項目の候補」） | 表示時間の設定、同時表示数の設定（採否は Q-APR-9） | — |
 | R3（F6 [privacy.md](privacy.md)） | — | — | — | 機密入力の非表示 |
 
 ### 他の仕様書との境界
