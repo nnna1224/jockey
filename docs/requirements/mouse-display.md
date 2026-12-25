@@ -54,7 +54,7 @@
 | 関数 | 入力 → 出力 | 説明 |
 |---|---|---|
 | `classify` | OS のマウス通知 → `MouseInput` または「対象外」 | 対象の 5 ボタン・4 方向だけを `MouseInput` にする（MOU-R-1, MOU-R-3, MOU-R-9, MOU-R-11） |
-| `apply` | `MouseDisplayState`、`MouseInput`、`ModifierSet`、表示停止か（OV-R-1） → 新しい `MouseDisplayState` | 状態とラベルを更新する（MOU-R-2, MOU-R-4〜MOU-R-8, MOU-R-10, MOU-R-11） |
+| `apply` | `MouseDisplayState`、`MouseInput`、`ModifierSet`、表示停止か（OV-R-1） → 新しい `MouseDisplayState` | 状態とラベルを更新する（MOU-R-2, MOU-R-4〜MOU-R-8, MOU-R-10, MOU-R-11, MOU-R-13） |
 | `tick` | `MouseDisplayState`、経過時間 → 新しい `MouseDisplayState` | 表示時間を過ぎたラベルを `Fading` にし、消え終えたものを取り除く（MOU-R-4） |
 | `label_text` | `MouseLabel` → 表示する文字列 | 修飾キーとボタン・方向をつないだ文字列（MOU-R-5, MOU-R-12。表記は Q-MOU-9） |
 
@@ -80,6 +80,7 @@
 **ルール**
 - MOU-R-1：左・右・中・X1・X2 のボタンを押すと、そのボタンを示すラベルが 1 つ表示される。
 - MOU-R-2：ボタンごとに押下状態を持ち、ボタンどうしは独立している。左を押したまま右を押すと、ラベルは 2 つになる。
+- MOU-R-13：JocKey が押下を受け取っていないボタン（起動時や表示停止の解除時にすでに押されているもの）は、OV-R-7 に従い、いったん離すまで表示にも押下状態にも使わない。そのボタンの「離した」通知が来ても、ラベルは作らず `Released` のままにする。
 - MOU-R-3：5 つ以外のボタン（ドライバ独自のボタン等）の通知は表示しない。
 
 **例**
@@ -118,7 +119,7 @@ Scenario: 対象外のボタンは表示しない (MOU-R-3)
   When 5 つ以外のボタンの通知が来る
   Then ラベルは増えない
 
-Scenario: 押していないボタンの「離した」通知は無視する (MOU-R-2 の例外)
+Scenario: 押下を受け取っていないボタンの「離した」通知は無視する (MOU-R-13)
   Given JocKey を起動する前から左ボタンを押していて、左は Released と記録されている
   When 左ボタンを離す
   Then ラベルは増えず、左は Released のまま
@@ -271,7 +272,7 @@ Scenario: 押下中に表示停止に入ると状態が戻る (MOU-R-6, MOU-INV-
   When 表示停止に入る
   Then ラベルはすべて取り除かれ、左は Released になる
 
-Scenario: 例外 - 表示停止の解除後に前の押下の「離した」通知が来る (MOU-R-6, MOU-R-2)
+Scenario: 例外 - 表示停止の解除後に前の押下の「離した」通知が来る (MOU-R-6, MOU-R-13)
   Given 左を押したまま表示停止に入り、そのまま解除した
   When 左ボタンを離す
   Then ラベルは作られない
