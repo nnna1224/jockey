@@ -18,7 +18,7 @@
         inherit system;
         overlays = [ rust-overlay.overlays.default ];
       };
-      mingw = pkgs.pkgsCross.mingwW64;
+      mingw = pkgs.pkgsCross.mingw-msvcrt-x86_64;
       rust = pkgs.rust-bin.stable.latest.default.override { targets = [ target ]; };
     in
     {
