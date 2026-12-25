@@ -352,6 +352,7 @@ stateDiagram-v2
 ```
 - 表示停止中は `KeyEvent` を `recognize` に渡さないので、待機のまま変わらない（KEY-R-15）。
 - 押下中の通常キーの追跡（`HeldKeys`）は集合なので図にしない。押すと加わり、離すと除かれ、表示停止に入ると空になる（KEY-R-11, 15, 18）。
+- `SuppressedKeys` にあるキーの入力は、どの状態でも状態を変えない（自己遷移で何も表示しない）。起動時と表示停止の解除時に `resync` で決まり、離されたキーから除かれる（KEY-R-18、OV-R-7）。
 
 ## ドメインモデル（REQ-DM）
 
@@ -368,11 +369,13 @@ stateDiagram-v2
 | `DisplayList` | 表示中の項目の並び（古い順）。上限 N を持つ |
 | `ModifierTracker` | 修飾キーの押下の追跡。`Idle` ｜ `ModOnly { held, pressed }` ｜ `Combined { held }`（上の状態遷移） |
 | `HeldKeys` | 押下を受け取って、まだ離していない通常キーの集合 |
+| `SuppressedKeys` | 押下を受け取っていないまま押され続けているキー（修飾キーを含む）の集合。起動時・表示停止の解除時に決まり、離されたキーから外れる（OV-R-7） |
 
 ### 関数（動詞）
 | 関数 | 入力 → 出力 | 対応するルール |
 |---|---|---|
-| `recognize` | `ModifierTracker`, `HeldKeys`, `KeyEvent` → `ModifierTracker`, `HeldKeys`, `Option<KeyStroke>` | KEY-R-4〜9, 11, 18 |
+| `recognize` | `ModifierTracker`, `HeldKeys`, `SuppressedKeys`, `KeyEvent` → `ModifierTracker`, `HeldKeys`, `SuppressedKeys`, `Option<KeyStroke>` | KEY-R-4〜9, 11, 18 |
+| `resync` | その時点で OS 上で押されているキーの集合 → `SuppressedKeys`（起動時と表示停止の解除時に呼ぶ） | KEY-R-18 |
 | `held_modifiers` | `ModifierTracker` → `ModifierSet`（`Idle` は空、それ以外は `held`） | KEY-R-10 |
 | `label` | `KeyStroke` → `KeyLabel` | KEY-R-1, 2, 5, 14 |
 | `push` | `DisplayList`, `DisplayItem` → `DisplayList` | KEY-R-3, 13 |
@@ -388,12 +391,12 @@ stateDiagram-v2
 | KEY-INV-3 | `Combo` の `MainKey` は修飾キーではない。`ModifierOnly` の `ModifierSet` は空ではない | KEY-R-4, 8 |
 | KEY-INV-4 | `label` は同じ `KeyStroke` に常に同じ `KeyLabel` を返す（押した順によらない） | KEY-R-5 |
 | KEY-INV-5 | `HeldKeys` にある通常キーの押下が再び届いても、`recognize` は `KeyStroke` を返さない | KEY-R-11 |
-| KEY-INV-6 | 押下を受け取っていないキー（起動時・表示停止の解除時にすでに押されていたキー）は、離すまで押下（オートリピートを含む）からも離すからも `recognize` は `KeyStroke` を返さない | KEY-R-18 |
+| KEY-INV-6 | `SuppressedKeys` にあるキーの押下（オートリピートを含む）と離すから、`recognize` は `KeyStroke` を返さず、`ModifierTracker`・`HeldKeys` も変えない。離すが届いたキーは `SuppressedKeys` から外れ、以後は通常どおり扱う | KEY-R-18 |
 | KEY-INV-7 | `Combined` から待機に戻ったとき、`ModifierOnly` は生成しない | KEY-R-7, 8 |
 | KEY-INV-8 | `ModOnly` では `held` ⊆ `pressed`。`ModOnly` から修飾キーをすべて離して待機に戻ったとき生成する `ModifierOnly` の集合は `pressed` | KEY-R-9 |
 | KEY-INV-9 | `held_modifiers` は、その時点で押されている修飾キーをちょうど返す（マウス操作では変わらない） | KEY-R-10 |
 | KEY-INV-10 | 押下中の項目はフェードアウトしない。消去されるのは上限超過の押し出しか表示停止のときだけ | KEY-R-11, 13, 15 |
-| KEY-INV-11 | 表示停止中は、`DisplayList` が空、`ModifierTracker` が `Idle`、`HeldKeys` が空のまま | KEY-R-15 |
+| KEY-INV-11 | 表示停止中は、`DisplayList` が空、`ModifierTracker` が `Idle`、`HeldKeys` が空のまま。表示停止を解除した直後の `SuppressedKeys` は `resync` の結果である | KEY-R-15, 18 |
 | KEY-INV-12 | キー入力は止められず、変えられずにアプリへ届く | KEY-R-16 |
 | KEY-INV-13 | `KeyEvent`・`KeyStroke`・`DisplayItem` はファイルにもネットワークにも出ない。消去された項目の内容は保持しない | KEY-R-17 |
 
