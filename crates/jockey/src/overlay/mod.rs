@@ -26,11 +26,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{Error, Result, w};
+use windows::core::{Error, PCWSTR, Result, w};
 
 use crate::window;
-/// 背景の不透明度（R1 の固定値）。大きさと位置は `jockey_app::Screen` が決める。
-const BACKGROUND_ALPHA: f32 = 0.6;
+/// 背景の不透明度（appearance.md の既定値 70%。R1 の固定値）。大きさと位置は `jockey_app::Screen` が決める。
+const BACKGROUND_ALPHA: f32 = 0.7;
+/// 文字のフォント（appearance.md の既定値 Yu Gothic UI、太さは SemiBold。R1 の固定値）。
+const FONT: PCWSTR = w!("Yu Gothic UI");
 
 pub(crate) struct Overlay {
     hwnd: HWND,
@@ -140,7 +142,7 @@ impl Overlay {
         // SAFETY: 静的な文字列と値を渡して書式を作り、折り返さない設定にする。
         let format = unsafe {
             let format = self.dwrite.CreateTextFormat(
-                w!("Yu Gothic UI"),
+                FONT,
                 None,
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_FONT_STYLE_NORMAL,

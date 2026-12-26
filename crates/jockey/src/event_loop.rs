@@ -19,7 +19,7 @@ use crate::failure::{Failure, at};
 use crate::input::{self, InputGuard};
 use crate::instance::{self, WM_APP_SECOND_INSTANCE};
 use crate::overlay::{self, Overlay};
-use crate::settings_window::{self, SettingsWindow, Status};
+use crate::settings_window::{self, SettingsWindow};
 use crate::tray::{self, Look, Tray};
 use crate::{clock, settings_file, system, window};
 
@@ -247,24 +247,22 @@ impl App {
             return;
         };
         match notice {
-            N::Edited => {
+            // 値を変えたらすぐ効かせて保存する（APR-R-19、Q-APR-6）。文字サイズは確定したときだけ
+            N::Edited | N::Commit | N::Close => {
+                if notice != N::Edited {
+                    window.commit();
+                }
                 if let Some(settings) = window.take_edit() {
                     self.ui(UiCommand::EditSettings(settings));
                 }
-            }
-            N::Commit => window.commit(),
-            N::Save => {
-                window.commit();
-                if let Some(settings) = window.take_edit() {
-                    self.ui(UiCommand::EditSettings(settings));
+                if notice == N::Close {
+                    self.ui(UiCommand::CloseSettings);
                 }
-                self.ui(UiCommand::SaveSettings);
             }
             N::PauseChanged => {
                 let paused = window.paused();
                 self.ui(UiCommand::SetPaused(paused));
             }
-            N::Close => self.ui(UiCommand::CloseSettings),
             N::DpiChanged => {
                 window.fit_dpi();
                 self.refresh_monitors();
@@ -312,9 +310,6 @@ impl App {
                 Effect::CloseSettings => self.settings = None,
                 Effect::WriteSettings(document) => {
                     let result = settings_file::write(&document).map_err(|_| SaveFailed);
-                    if let (Ok(()), Some(window)) = (result, &self.settings) {
-                        window.show_status(Status::Saved);
-                    }
                     pending.extend(self.engine.handle(Event::SaveDone(result), clock::now()));
                 }
                 Effect::Notify(notice) => self.notify(notice),
@@ -350,7 +345,7 @@ impl App {
     /// メッセージボックスはモーダルなループに入るので、`App` を借りていない所で出すようにポストする。
     fn notify(&self, notice: Notice) {
         match &self.settings {
-            Some(window) => window.show_status(Status::Notice(notice)),
+            Some(window) => window.show_status(notice),
             None => {
                 let wparam = settings_window::notice_to_wparam(notice);
                 // SAFETY: 値だけのメッセージを自分のスレッドの自分のウィンドウへポストする。

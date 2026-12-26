@@ -46,13 +46,14 @@ impl Engine {
                     UiCommand::SetPaused(paused) => control_flow::set_paused(state, paused),
                     UiCommand::OpenSettings => effects.push(settings_flow::open(state)),
                     UiCommand::CloseSettings => effects.extend(settings_flow::close(state)),
-                    UiCommand::EditSettings(settings) => settings_flow::edit(state, settings),
-                    UiCommand::SaveSettings => effects.extend(settings_flow::save(state)),
+                    UiCommand::EditSettings(settings) => {
+                        effects.extend(settings_flow::edit(state, settings));
+                    }
                 }
                 false
             }
             Event::SaveDone(result) => {
-                effects.extend(settings_flow::save_done(state, result));
+                effects.extend(settings_flow::save_done(result));
                 false
             }
             Event::System(info) => {

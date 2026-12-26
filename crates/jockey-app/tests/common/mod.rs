@@ -82,21 +82,27 @@ impl Run {
         self.send(Event::Ui(UiCommand::OpenSettings))
     }
 
-    /// 設定ウィンドウの「取り消し」か、閉じる操作。
+    /// 設定ウィンドウの「閉じる」・Esc・閉じるボタン。
     pub fn close_settings(self) -> Self {
         self.send(Event::Ui(UiCommand::CloseSettings))
     }
 
-    /// 設定ウィンドウで値を変える。
+    /// 設定ウィンドウで値を変え、書くよう求められたら書けたと返す。`effects` は両方の Effect。
     pub fn edit_settings(self, settings: Settings) -> Self {
-        self.send(Event::Ui(UiCommand::EditSettings(settings)))
+        self.edit_with(settings, Ok(()))
     }
 
-    /// 「保存」を押し、書き込みの結果を返す（`ok` が偽なら書けなかった）。`effects` は両方の Effect。
-    pub fn save_settings(self, ok: bool) -> Self {
-        let run = self.send(Event::Ui(UiCommand::SaveSettings));
+    /// 設定ウィンドウで値を変え、書くよう求められたら書けなかったと返す。`effects` は両方の Effect。
+    pub fn edit_settings_unsaved(self, settings: Settings) -> Self {
+        self.edit_with(settings, Err(SaveFailed))
+    }
+
+    fn edit_with(self, settings: Settings, result: Result<(), SaveFailed>) -> Self {
+        let run = self.send(Event::Ui(UiCommand::EditSettings(settings)));
+        if run.written().is_none() {
+            return run;
+        }
         let written = run.effects.clone();
-        let result = if ok { Ok(()) } else { Err(SaveFailed) };
         let mut run = run.send(Event::SaveDone(result));
         run.effects.splice(0..0, written);
         run

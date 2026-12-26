@@ -23,48 +23,38 @@ impl AppState {
     }
 }
 
-/// 設定ウィンドウ状態（`なし` ｜ `表示`）。開いている間だけ編集中の値 `D`（F4 の `Draft`）を持つ
-/// （APP-INV-5、APR-INV-6）。`D` は F4 が決めるので、F3 は中身を知らない。表示状態とは独立（APP-INV-7）。
-#[derive(Debug)]
-pub struct SettingsWindow<D> {
-    draft: Option<D>,
-}
-
-impl<D> Default for SettingsWindow<D> {
-    fn default() -> Self {
-        Self { draft: None }
-    }
+/// 設定ウィンドウ状態（`なし` ｜ `表示`）。同時に最大 1 つ（APP-INV-5）。表示状態とは独立（APP-INV-7）。
+/// 値は変えた時点で効かせて保存する（Q-APR-6）ので、編集中の値は持たない。
+#[derive(Debug, Default)]
+pub struct SettingsWindow {
+    open: bool,
 }
 
 /// `SettingsWindow::open` の結果。
 #[derive(Debug)]
-pub enum Opening<'a, D> {
-    /// 新しく開いた。中身は編集の初めの値。
-    Created(&'a D),
+pub enum Opening {
+    /// 新しく開いた。
+    Created,
     /// すでに開いていた。新しく作らずに前面に出す（APP-R-9）。
     Focused,
 }
 
-impl<D> SettingsWindow<D> {
-    /// 設定ウィンドウを開く（トレイ・二重起動。APP-R-4、APP-R-9）。開いていなければ `draft` の値で開く。
-    pub fn open(&mut self, draft: impl FnOnce() -> D) -> Opening<'_, D> {
-        if self.draft.is_some() {
-            return Opening::Focused;
+impl SettingsWindow {
+    /// 設定ウィンドウを開く（トレイ・二重起動。APP-R-4、APP-R-9）。
+    pub fn open(&mut self) -> Opening {
+        if core::mem::replace(&mut self.open, true) {
+            Opening::Focused
+        } else {
+            Opening::Created
         }
-        Opening::Created(self.draft.insert(draft()))
     }
 
-    /// 閉じて、編集中の値を捨てる（APP-R-10、APR-INV-6）。開いていたら `true`。
+    /// 閉じる（APP-R-10）。開いていたら `true`。
     pub fn close(&mut self) -> bool {
-        self.draft.take().is_some()
+        core::mem::replace(&mut self.open, false)
     }
 
-    /// 開いているときだけ、編集中の値。
-    pub fn draft(&self) -> Option<&D> {
-        self.draft.as_ref()
-    }
-
-    pub fn draft_mut(&mut self) -> Option<&mut D> {
-        self.draft.as_mut()
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 }

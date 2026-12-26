@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(combo_label(set, Some("A")), "Ctrl + Shift + Alt + Win + A");
     }
 
-    const THRESHOLD: Span = Span::from_ms(500);
+    const THRESHOLD: Span = Span::from_ms(1000);
 
     fn seconds(pressed: u64, released: Option<u64>, now: u64) -> Option<String> {
         hold_seconds(
@@ -236,8 +236,8 @@ mod tests {
 
     #[test]
     fn ov_r_5_hold_seconds_start_at_threshold_and_count_up_in_tenths() {
-        assert_eq!(seconds(1000, None, 1499), None);
-        assert_eq!(seconds(1000, None, 1500).as_deref(), Some("0.5秒"));
+        assert_eq!(seconds(1000, None, 1999), None);
+        assert_eq!(seconds(1000, None, 2000).as_deref(), Some("1.0秒"));
         assert_eq!(seconds(1000, None, 2299).as_deref(), Some("1.2秒"));
         assert_eq!(seconds(1000, None, 12_000).as_deref(), Some("11.0秒"));
     }
@@ -251,10 +251,10 @@ mod tests {
     #[test]
     fn next_hold_change_is_threshold_then_each_tenth() {
         let next = |now| next_hold_change(Millis(1000), Millis(now), THRESHOLD).0;
-        assert_eq!(next(1000), 1500);
-        assert_eq!(next(1499), 1500);
-        assert_eq!(next(1500), 1600);
-        assert_eq!(next(1650), 1700);
+        assert_eq!(next(1000), 2000);
+        assert_eq!(next(1999), 2000);
+        assert_eq!(next(2000), 2100);
+        assert_eq!(next(2150), 2200);
     }
 
     #[test]

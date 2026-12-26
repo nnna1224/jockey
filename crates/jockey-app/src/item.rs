@@ -5,9 +5,9 @@ use jockey_domain::key::{self, KeyStroke, Released};
 use jockey_domain::mouse::{self, MouseButton, MouseLabel};
 use jockey_domain::shared::{HoldSeconds, Millis, Span};
 
-/// 長押しとみなすまでの時間（OV-R-5。Q-6 の暫定で R1 の固定値）。秒数を添え始める時間で、同時押しを
+/// 長押しとみなすまでの時間（OV-R-5。Q-6 で 1.0 秒に決定。R1 の固定値）。秒数を添え始める時間で、同時押しを
 /// まとめる条件と残ったキーを項目にするまでの時間にも使う（KEY-R-11, KEY-R-21, KEY-R-22、Q-KEY-19 の暫定）。
-pub(crate) const HOLD_THRESHOLD: Span = Span::from_ms(500);
+pub(crate) const HOLD_THRESHOLD: Span = Span::from_ms(1000);
 
 #[derive(Debug)]
 pub(crate) enum Item {

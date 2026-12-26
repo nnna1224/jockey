@@ -1,4 +1,4 @@
-//! F4 見た目と位置のシナリオのうち R1 の部分（appearance.md の S-APR-1・S-APR-3・S-APR-7・S-APR-9）と、
+//! F4 見た目と位置のシナリオのうち R1 の部分（appearance.md の S-APR-1・S-APR-3・S-APR-7・S-APR-9・S-APR-11 の縦）と、
 //! 設定ファイルの文書（ADR-0008）。設定ウィンドウ・ファイルの読み書き・描画そのものは Shell の担当。
 
 mod common;
@@ -66,9 +66,9 @@ fn place_items(run: Run, n: u32, monitors: &MonitorLayout) -> Placed {
         .place(&vec![text(100, 40); n as usize])
 }
 
-/// ファイルの中身で起動した後の設定（`Engine` の外から見えるのは保存の文書なので、開いて保存して読む）。
+/// いま効いている設定（`Engine` の外からは、設定ウィンドウを開き直したときの初めの値で見る）。
 fn effective(run: Run) -> Settings {
-    let run = run.open_settings();
+    let run = run.close_settings().open_settings();
     match &run.effects[..] {
         [Effect::OpenSettings(settings)] => settings.clone(),
         other => panic!("{other:?}"),
@@ -281,15 +281,33 @@ fn apr_sc_70_top_left_grows_downward() {
     assert_eq!(two.items[0].area.x, 0);
 }
 
-// APR-INV-3：縦で作業領域の高さに収まらないときは、収まるまで古い項目を描かない（暫定。新しい疑問）
+// APR-SC-81（APR-R-35、APR-INV-3）：縦で作業領域の高さに収まらないときは、収まるまで古い項目を描かない。
+// 最も新しい項目は必ず描く（Q-APR-19 で決定）
 #[test]
-fn apr_inv_3_items_beyond_work_area_height_are_not_drawn() {
+fn apr_sc_81_items_beyond_work_area_height_are_not_drawn() {
     let run = Run::started().fill(5);
     let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
     let placed = frame.screen(&primary_only()).place(&[text(100, 300); 5]);
     let indices: Vec<usize> = placed.items.iter().map(|item| item.index).collect();
     assert_eq!(indices, [2, 3, 4], "最も新しい項目は描く");
     assert!(placed.window.y >= 0 && placed.window.bottom() <= 1040);
+    assert_eq!(frame.items.len(), 5, "表示列からは消さない");
+}
+
+// APR-SC-82（APR-R-35 の境界）：高さの合計が作業領域の高さちょうどなら、すべて描く
+#[test]
+fn apr_sc_82_items_exactly_filling_work_area_height_are_all_drawn() {
+    let run = Run::started().fill(2);
+    let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
+    let monitors = primary_only();
+    let screen = frame.screen(&monitors);
+    // 枠の上下の余白の合計と、項目の間隔
+    let pad = screen.place(&[text(100, 100)]).window.size.height - 100;
+    let gap = screen.place(&[text(100, 100); 2]).window.size.height - 2 * (100 + pad);
+    let newer = 1040 - (100 + pad) - gap - pad;
+    let placed = screen.place(&[text(100, 100), text(100, newer)]);
+    assert_eq!(placed.items.len(), 2);
+    assert_eq!(placed.window.size.height, 1040);
 }
 
 // ---- S-APR-3 文字サイズを変える ----
@@ -312,31 +330,29 @@ fn apr_sc_18_larger_text_grows_from_anchor() {
     assert_eq!(padding(&large), 2 * padding(&small));
 }
 
-// ---- S-APR-7 保存と取り消し ----
+// ---- S-APR-7 変えたらすぐ反映して保存する ----
 
-// APR-SC-51（APR-R-18 の R1）：変えただけでは表示は変わらず、保存すると再起動なしで変わる
+// APR-SC-51（APR-R-18 の R1）：R1 には見本がなく、変えた時点で表示中の項目が再起動なしで変わる
 #[test]
-fn apr_sc_51_r1_edit_does_not_change_overlay_until_saved() {
-    let edited = Run::started().open_settings().edit_settings(settings(
+fn apr_sc_51_r1_edit_changes_overlay_at_once() {
+    let edited = Run::started()
+        .fill(1)
+        .open_settings()
+        .edit_settings(settings(MonitorRef::Primary, Anchor::BottomRight, 48));
+    assert!(edited.effects.contains(&Effect::Redraw));
+    let frame = edited.engine.frame(jockey_app::Millis::from_ms(edited.now));
+    assert_eq!(frame.items.len(), 1, "見本ではなく表示中の項目");
+    assert_eq!(frame.screen(&primary_only()).font_size(), 64.0);
+}
+
+// APR-SC-29（APR-R-19）：変えると、ファイルに 48 が書かれ、再起動なしで 48 pt になり、ウィンドウは開いたまま
+#[test]
+fn apr_sc_29_edit_writes_file_and_applies() {
+    let run = Run::started().open_settings().edit_settings(settings(
         MonitorRef::Primary,
         Anchor::BottomRight,
         48,
     ));
-    assert!(
-        edited.effects.is_empty(),
-        "描き直さず、ファイルにも書かない（APR-INV-6）"
-    );
-    let before = place_items(edited, 1, &primary_only());
-    assert_eq!(before, place_items(Run::started(), 1, &primary_only()));
-}
-
-// APR-SC-29（APR-R-19）：保存すると、ファイルに 48 が書かれ、再起動なしで 48 pt になる
-#[test]
-fn apr_sc_29_save_writes_file_and_applies() {
-    let run = Run::started()
-        .open_settings()
-        .edit_settings(settings(MonitorRef::Primary, Anchor::BottomRight, 48))
-        .save_settings(true);
     assert!(run.written().unwrap().contains("text_size = 48"));
     assert!(run.effects.contains(&Effect::Redraw));
     let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
@@ -349,46 +365,59 @@ fn apr_sc_29_save_writes_file_and_applies() {
     );
 }
 
-// APR-SC-30（APR-R-19、APR-INV-6）：取り消すと編集中の値を捨て、表示もファイルも変えない
+// APR-SC-30（APR-R-19、APR-INV-6）：閉じても変えた値のまま（捨てる編集はない）
 #[test]
-fn apr_sc_30_cancel_discards_draft() {
+fn apr_sc_30_close_keeps_edited_value() {
     let run = Run::started()
         .open_settings()
         .edit_settings(settings(MonitorRef::Primary, Anchor::BottomRight, 48))
         .close_settings();
-    assert_eq!(run.effects, [Effect::CloseSettings]);
+    assert_eq!(
+        run.effects,
+        [Effect::CloseSettings],
+        "閉じるだけで、書き直さない"
+    );
     assert_eq!(
         effective(run),
-        Settings::default(),
-        "開き直すと保存済みの値"
+        settings(MonitorRef::Primary, Anchor::BottomRight, 48),
+        "開き直すと変えた値"
     );
 }
 
-// APR-SC-31（APR-R-20）：保存できなければ知らせ、変更は設定ウィンドウに残り、表示は保存済みのまま
+// APR-SC-80（APR-R-19、APR-R-22）：前と同じ値なら書かず描き直さない。開いて閉じるだけではファイルを作らない
 #[test]
-fn apr_sc_31_failed_save_keeps_draft_and_effective() {
-    let draft = settings(MonitorRef::Primary, Anchor::BottomRight, 48);
+fn apr_sc_80_unchanged_value_is_not_written() {
+    let run = Run::started().open_settings();
+    assert_eq!(run.written(), None);
+    let run = run.edit_settings(Settings::default());
+    assert!(run.effects.is_empty());
+    let run = run
+        .edit_settings(settings(MonitorRef::Primary, Anchor::TopLeft, 24))
+        .edit_settings(settings(MonitorRef::Primary, Anchor::TopLeft, 24));
+    assert!(run.effects.is_empty(), "2 回目は同じ値");
+    let run = run.close_settings();
+    assert_eq!(run.written(), None);
+}
+
+// APR-SC-31（APR-R-20）：保存できなければ知らせ、表示は変えた値のまま。次に変えたときに書き直す
+#[test]
+fn apr_sc_31_failed_save_notifies_and_keeps_applied_value() {
     let run = Run::started()
         .open_settings()
-        .edit_settings(draft.clone())
-        .save_settings(false);
+        .edit_settings_unsaved(settings(MonitorRef::Primary, Anchor::BottomRight, 48));
     assert!(run.effects.contains(&Effect::Notify(Notice::SaveFailed)));
-    assert!(!run.effects.contains(&Effect::Redraw));
     let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
-    assert_eq!(frame.screen(&primary_only()).font_size(), 32.0);
-    let run = run.save_settings(true);
-    assert!(
-        run.written().unwrap().contains("text_size = 48"),
-        "変更は残っていて、保存し直せる"
-    );
+    assert_eq!(frame.screen(&primary_only()).font_size(), 64.0);
+    let run = run.edit_settings(settings(MonitorRef::Primary, Anchor::TopLeft, 48));
+    let written = run.written().unwrap();
+    assert!(written.contains("text_size = 48") && written.contains("anchor = top-left"));
+    assert!(!run.effects.contains(&Effect::Notify(Notice::SaveFailed)));
 }
 
-// APR-INV-6：設定ウィンドウを開いていないときは保存も編集もできない
+// APR-INV-6：設定ウィンドウを開いていないときは変えられない
 #[test]
-fn apr_inv_6_no_draft_without_settings_window() {
-    let run = Run::started()
-        .edit_settings(settings(MonitorRef::Primary, Anchor::TopLeft, 48))
-        .save_settings(true);
+fn apr_inv_6_no_edit_without_settings_window() {
+    let run = Run::started().edit_settings(settings(MonitorRef::Primary, Anchor::TopLeft, 48));
     assert_eq!(run.written(), None);
     assert_eq!(effective(run), Settings::default());
 }
@@ -510,8 +539,7 @@ fn apr_sc_38_written_document_contains_only_settings() {
     let run = Run::started()
         .tap_char(ch('P'), 'p')
         .open_settings()
-        .edit_settings(settings(external(), Anchor::TopRight, 30))
-        .save_settings(true);
+        .edit_settings(settings(external(), Anchor::TopRight, 30));
     assert_eq!(
         run.written().unwrap(),
         format!("[appearance]\r\nmonitor = {EXTERNAL}\r\nanchor = top-right\r\ntext_size = 30\r\n")
@@ -536,10 +564,15 @@ fn adr_0008_round_trip() {
         for anchor in anchors {
             for size in TextSize::MIN..=TextSize::MAX {
                 let saved = settings(monitor.clone(), anchor, size);
+                // 前と違う値にしてから変える（同じ値なら書かない。APR-SC-80）
+                let other = match anchor {
+                    Anchor::TopLeft => Anchor::TopRight,
+                    _ => Anchor::TopLeft,
+                };
                 let run = Run::started()
                     .open_settings()
-                    .edit_settings(saved.clone())
-                    .save_settings(true);
+                    .edit_settings(settings(monitor.clone(), other, size))
+                    .edit_settings(saved.clone());
                 let loaded = load(run.written().unwrap());
                 assert_eq!(
                     loaded,

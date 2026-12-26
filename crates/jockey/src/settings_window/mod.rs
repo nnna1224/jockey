@@ -4,7 +4,8 @@
 //! 文字を変える（ADR-0007）。開閉の状態と編集中の値は `Engine` が持ち（`Effect::OpenSettings`・`FocusSettings`・
 //! `CloseSettings`）、このモジュールは画面だけを持つ。利用者の操作は `Notice` にしてメインのウィンドウへポストし、
 //! 何をするかは `event_loop` が決める（`tray` と同じ形。ウィンドウ手続きは `Engine` を借りない）。
-//! キーボードだけで操作できるよう、メッセージループが `dialog_message` を通す（Tab・矢印・Enter で保存・Esc で閉じる）。
+//! 値は変えた時点で `Engine` に渡し、すぐ効かせて保存する（APR-R-19、Q-APR-6）。キーボードだけで操作できるよう、
+//! メッセージループが `dialog_message` を通す（Tab・矢印・Enter で文字サイズを確定・Esc で閉じる）。
 
 mod appearance_section;
 mod notice;
@@ -31,15 +32,15 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetDlgItem, GetNextDlgTabItem,
+    BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CreateWindowExW,
+    DefWindowProcW, DestroyWindow, GetCursorPos, GetDlgItem, GetNextDlgTabItem,
     GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IDCANCEL, IDOK, IsChild,
     IsDialogMessageW, IsIconic, LoadCursorW, LoadIconW, MSG, NONCLIENTMETRICSW, PostMessageW,
     RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE,
     SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow,
     WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CLOSE, WM_COMMAND, WM_DPICHANGED,
-    WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_GROUP, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_GROUP, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{Error, HSTRING, Owned, PCWSTR, Result, w};
 
@@ -58,9 +59,10 @@ const HEIGHT: i32 = FRAME_TOP + 68 + BUTTON.1 + MARGIN;
 const PAUSE: i32 = 200;
 const EXIT: i32 = 201;
 const STATUS: i32 = 202;
-/// 「保存」は `IDOK`（Enter）、「取り消し」は `IDCANCEL`（Esc）にして、`IsDialogMessageW` の既定の動きに乗る。
-const SAVE: i32 = IDOK.0;
-const CANCEL: i32 = IDCANCEL.0;
+/// 「閉じる」は `IDCANCEL`（Esc）にして、`IsDialogMessageW` の既定の動きに乗る。Enter は既定のボタンがないので
+/// `IDOK` の `WM_COMMAND` になり、文字サイズの確定に使う。
+const CLOSE: i32 = IDCANCEL.0;
+const ENTER: i32 = IDOK.0;
 
 /// 子のコントロール 1 つ。位置と大きさは DIP で、ウィンドウの DPI に合わせて拡大する。作る順が Tab の順になる。
 #[derive(Clone, Copy)]
@@ -102,8 +104,8 @@ impl Control {
 
 const TAB_GROUP: i32 = (WS_TABSTOP.0 | WS_GROUP.0) as i32;
 
-/// 枠のコントロール（`FRAME_TOP` からの位置）：一時停止（APP-R-5）、知らせの欄、終了（APP-R-11）・保存・取り消し（APR-R-19）。
-const FRAME: [Control; 5] = [
+/// 枠のコントロール（`FRAME_TOP` からの位置）：一時停止（APP-R-5）、知らせの欄、終了（APP-R-11）・閉じる（APP-R-10）。
+const FRAME: [Control; 4] = [
     Control::new(
         PAUSE,
         WC_BUTTON,
@@ -126,16 +128,9 @@ const FRAME: [Control; 5] = [
         (MARGIN, 68, BUTTON.0, BUTTON.1),
     ),
     Control::new(
-        SAVE,
+        CLOSE,
         WC_BUTTON,
-        w!("保存"),
-        BS_DEFPUSHBUTTON | TAB_GROUP,
-        (WIDTH - MARGIN - 2 * BUTTON.0 - 8, 68, BUTTON.0, BUTTON.1),
-    ),
-    Control::new(
-        CANCEL,
-        WC_BUTTON,
-        w!("取り消し"),
+        w!("閉じる"),
         BS_PUSHBUTTON | TAB_GROUP,
         (WIDTH - MARGIN - BUTTON.0, 68, BUTTON.0, BUTTON.1),
     ),
@@ -153,13 +148,12 @@ fn controls() -> impl Iterator<Item = Control> {
 pub(crate) enum Notice {
     /// F4 の項目の値を変えた（`UiCommand::EditSettings`）。
     Edited = 1,
-    /// 文字サイズの欄からフォーカスが離れた。欄を有効な値に直す（APR-R-1、APR-R-2）。
+    /// 文字サイズを確定した（欄からフォーカスが離れた・Enter・上下ボタン）。欄を有効な値に直して保存する
+    /// （APR-R-1、APR-R-2、APR-R-19）。
     Commit,
     /// 一時停止のオン・オフを変えた（APP-R-5）。
     PauseChanged,
-    /// 「保存」・Enter（APR-R-19）。
-    Save,
-    /// 「取り消し」・Esc・閉じるボタン（APR-R-19、APP-R-10）。
+    /// 「閉じる」・Esc・閉じるボタン（APP-R-10）。確定していない文字サイズも保存してから閉じる。
     Close,
     /// 「終了」（APP-R-11。確認は `exit_confirm`）。
     Exit,
@@ -168,11 +162,10 @@ pub(crate) enum Notice {
 }
 
 impl Notice {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 6] = [
         Self::Edited,
         Self::Commit,
         Self::PauseChanged,
-        Self::Save,
         Self::Close,
         Self::Exit,
         Self::DpiChanged,
@@ -183,12 +176,6 @@ impl Notice {
             .into_iter()
             .find(|notice| *notice as usize == wparam.0)
     }
-}
-
-/// 知らせの欄に出すもの。
-pub(crate) enum Status {
-    Saved,
-    Notice(AppNotice),
 }
 
 /// ウィンドウ手続きが使う、メインのウィンドウへの道。メインスレッドでだけ使う。
@@ -217,7 +204,7 @@ pub(crate) struct SettingsWindow {
 }
 
 /// 設定ウィンドウを、カーソルのあるモニタの中央に作って前面に出す。操作は `main` に `message`（`WPARAM` が
-/// `Notice`）で渡す。`settings` は編集の初めの値、`paused` は今の一時停止（APP-INV-4）。
+/// `Notice`）で渡す。`settings` はいま効いている値、`paused` は今の一時停止（APP-INV-4）。
 pub(crate) fn open(
     main: HWND,
     message: u32,
@@ -417,7 +404,7 @@ impl SettingsWindow {
     }
 
     /// 欄の値が最後に渡した値から変わっていれば、その値（`UiCommand::EditSettings`）。変わったら知らせの欄を消す
-    /// （「保存しました」が変更の後に残らないように）。欄を書き直しただけの通知では何も返さない。
+    /// （前の保存の失敗の知らせが、次の変更の後に残らないように）。欄を書き直しただけの通知では何も返さない。
     pub(crate) fn take_edit(&mut self) -> Option<Settings> {
         let settings = Settings {
             appearance: self.appearance.read(self.hwnd),
@@ -465,12 +452,8 @@ impl SettingsWindow {
     }
 
     /// 知らせの欄に出す（保存の失敗 APR-R-20 など。トースト・バルーンは使わない。APP-R-17）。
-    pub(crate) fn show_status(&self, status: Status) {
-        let text = match status {
-            Status::Saved => "保存しました。",
-            Status::Notice(notice) => notice::text(notice),
-        };
-        set_text(self.hwnd, STATUS, text);
+    pub(crate) fn show_status(&self, notice: AppNotice) {
+        set_text(self.hwnd, STATUS, notice::text(notice));
     }
 }
 
@@ -499,6 +482,8 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
             }
         }
         WM_CLOSE => post(Notice::Close),
+        // 文字サイズの上下ボタン（上下の矢印キーを含む）が値を変えた。このウィンドウにスクロールバーはない
+        WM_VSCROLL => post(Notice::Commit),
         WM_DPICHANGED => {
             // SAFETY: WM_DPICHANGED の LPARAM は Windows が勧める新しいウィンドウの矩形を指す。自分のウィンドウを動かす。
             unsafe {
@@ -525,8 +510,8 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
 /// コントロールの通知を操作にする。
 fn command(id: i32, code: u32) -> Option<Notice> {
     match (id, code) {
-        (SAVE, BN_CLICKED) => Some(Notice::Save),
-        (CANCEL, BN_CLICKED) => Some(Notice::Close),
+        (CLOSE, BN_CLICKED) => Some(Notice::Close),
+        (ENTER, BN_CLICKED) => Some(Notice::Commit),
         (EXIT, BN_CLICKED) => Some(Notice::Exit),
         (PAUSE, BN_CLICKED) => Some(Notice::PauseChanged),
         _ => appearance_section::command(id, code),

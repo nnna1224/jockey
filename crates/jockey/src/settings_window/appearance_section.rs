@@ -12,8 +12,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BN_CLICKED, BS_AUTORADIOBUTTON, BS_GROUPBOX, CB_ADDSTRING, CB_GETCURSEL,
-    CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, EN_CHANGE, EN_KILLFOCUS,
-    ES_NUMBER, GetDlgItem, WS_EX_CLIENTEDGE, WS_GROUP, WS_VSCROLL,
+    CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, EN_KILLFOCUS, ES_NUMBER,
+    GetDlgItem, WS_EX_CLIENTEDGE, WS_GROUP, WS_VSCROLL,
 };
 use windows::core::{HSTRING, w};
 
@@ -125,7 +125,7 @@ const SIZE_FIELD: (i32, i32, i32, i32) = (FIELD_X, 111, 64, 23);
 pub(super) struct AppearanceSection {
     /// 表示先の選択肢（コンボボックスの並び順）。
     choices: Vec<MonitorRef>,
-    /// 文字サイズの欄の直前の有効な値（数値でない入力のときに戻す値。APR-R-2）。
+    /// 文字サイズの確定した値（入力中の文字は確定するまで使わない。数値でない入力のときに戻す値。APR-R-2）。
     committed: TextSize,
 }
 
@@ -166,7 +166,7 @@ impl AppearanceSection {
         section
     }
 
-    /// 欄の値。文字サイズは入力中の文字を `TextSize::from_input` で読む（範囲の端で止め、数値でなければ直前の値）。
+    /// 欄の値。文字サイズは確定した値（入力中の文字ごとには保存しない。APR-R-19）。
     pub(super) fn read(&self, window: HWND) -> AppearanceSettings {
         let selected =
             usize::try_from(send(window, MONITOR, CB_GETCURSEL, WPARAM(0), LPARAM(0))).ok();
@@ -182,13 +182,14 @@ impl AppearanceSection {
                 .iter()
                 .position(checked)
                 .map_or_else(Anchor::default, |index| ANCHORS[index]),
-            text_size: TextSize::from_input(&text(window, SIZE), self.committed),
+            text_size: self.committed,
         }
     }
 
-    /// 文字サイズの欄を、読んだ値の表記に直す（APR-R-1：範囲の端で止まる。APR-R-2：直前の値に戻す）。
+    /// 文字サイズを確定する：入力中の文字を `TextSize::from_input` で読み、欄をその表記に直す（APR-R-1：範囲の端で
+    /// 止まる。APR-R-2：数値でなければ直前の値に戻す）。
     pub(super) fn commit(&mut self, window: HWND) {
-        self.committed = self.read(window).text_size;
+        self.committed = TextSize::from_input(&text(window, SIZE), self.committed);
         if text(window, SIZE) != self.committed.pt().to_string() {
             self.show_size(window);
         }
@@ -267,7 +268,7 @@ pub(super) fn after_layout(window: HWND) {
 /// 欄の通知を操作にする。
 pub(super) fn command(id: i32, code: u32) -> Option<Notice> {
     match (id, code) {
-        (MONITOR, CBN_SELCHANGE) | (SIZE, EN_CHANGE) => Some(Notice::Edited),
+        (MONITOR, CBN_SELCHANGE) => Some(Notice::Edited),
         (SIZE, EN_KILLFOCUS) => Some(Notice::Commit),
         (id, BN_CLICKED) if CORNERS.contains(&id) => Some(Notice::Edited),
         _ => None,

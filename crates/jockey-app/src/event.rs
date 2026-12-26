@@ -21,7 +21,7 @@ pub enum Event {
     InputLost,
     /// トレイ・設定ウィンドウ・二重起動の知らせからの操作。
     Ui(UiCommand),
-    /// `Effect::WriteSettings` の書き込みの結果（APR-R-19、APR-R-20）。
+    /// `Effect::WriteSettings` の書き込みの結果（APR-R-20）。
     SaveDone(Result<(), SaveFailed>),
     /// Windows の設定の値。起動時に最初のイベントとして渡し、設定が変わったら渡し直す（構成 8 節の 4）。
     System(SystemInfo),
@@ -38,12 +38,10 @@ pub enum UiCommand {
     SetPaused(bool),
     /// 設定ウィンドウを開く：トレイメニューの「設定」と、二重起動の知らせ（APP-R-4、APP-R-9）。
     OpenSettings,
-    /// 設定ウィンドウの「取り消し」と、閉じる操作。編集中の値を捨てる（APR-R-19、APP-R-10。Q-APR-6 が決まるまで同じ扱い）。
+    /// 設定ウィンドウの「閉じる」・Esc・閉じるボタン（APP-R-10）。値は変えた時点で効いているので閉じるだけ（APR-R-19）。
     CloseSettings,
-    /// 設定ウィンドウで値を変えた。編集中の値（`Draft`）を置き換える。R1 は表示を変えない（APR-R-18）。
+    /// 設定ウィンドウで値を変えた（文字サイズは確定したとき）。すぐ効かせて保存する（APR-R-19、Q-APR-6）。
     EditSettings(Settings),
-    /// 設定ウィンドウの「保存」（APR-R-19）。
-    SaveSettings,
 }
 
 /// 設定ファイルに書けなかった（APR-R-20）。何で失敗したかは知らせの文に使わない。
@@ -64,7 +62,7 @@ pub enum Effect {
     Redraw,
     /// OS 上で押されているキーとボタンの一覧を `Event::Pressed` として届ける（OV-R-7、ADR-0006）。
     RequestPressedSnapshot,
-    /// 設定ウィンドウを作り、この値を編集の初めの値として出す（APP-R-4、APP-R-9）。
+    /// 設定ウィンドウを作り、この値（いま効いている設定）を欄に出す（APP-R-4、APP-R-9）。
     OpenSettings(Settings),
     /// 開いている設定ウィンドウを前面に出す（APP-R-9）。
     FocusSettings,
@@ -81,6 +79,6 @@ pub enum Effect {
 pub enum Notice {
     /// 設定ファイルが壊れていたので、既定値で起動した（APR-R-23）。
     SettingsBroken,
-    /// 設定を保存できなかった。設定ウィンドウの変更は残っている（APR-R-20）。
+    /// 設定を保存できなかった。表示には効いているが、次の起動では前の設定に戻る（APR-R-20）。
     SaveFailed,
 }

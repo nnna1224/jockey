@@ -67,7 +67,7 @@ fn nfr_2_redraw_only_when_display_changes() {
     assert_eq!(run.effects, [Effect::Redraw]);
     assert_eq!(
         run.deadline(),
-        Some(run.now + 500),
+        Some(run.now + 1000),
         "押下中は長押しの秒数を出し始める時刻だけ（OV-R-5）"
     );
     let run = run.up(ch('A'));

@@ -37,10 +37,8 @@ pub(crate) struct State {
     pub(crate) double_click: DoubleClickSpec,
     /// いま効いている設定（`EffectiveSettings`。APR-INV-2）。変えるのは `settings_flow` だけ。
     pub(crate) effective: Settings,
-    /// 設定ウィンドウと編集中の値（`Draft`）。変えるのは `settings_flow` だけ。
-    pub(crate) window: SettingsWindow<Settings>,
-    /// 書き込みを求めて結果を待っている値（`Event::SaveDone` で効かせる）。
-    pub(crate) saving: Option<Settings>,
+    /// 設定ウィンドウの開閉。変えるのは `settings_flow` だけ。
+    pub(crate) window: SettingsWindow,
 }
 
 /// 読んだ設定で、表示中（APP-R-2）・取り直し待ち（OV-R-7）で始める。
@@ -59,7 +57,6 @@ pub(crate) fn start(loaded: Loaded, now: Millis) -> (State, Vec<Effect>) {
         double_click: DoubleClickSpec::default(),
         effective: loaded.settings,
         window: SettingsWindow::default(),
-        saving: None,
     };
     (state, effects)
 }

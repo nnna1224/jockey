@@ -184,7 +184,7 @@ pub struct Arranged {
 
 /// 縦（R1。OV-R-9）：項目を古い順に上から下へ `gap` を空けて積み、左右は基準の隅の側に揃える（APR-R-4、APR-R-17）。
 /// 高さが `max_height` に収まらないときは、収まるまで古い項目を描かない。最も新しい項目は必ず描く
-/// （APR-INV-3 を守るための暫定。縦で作業領域の高さを超えるときの扱いは仕様書にない）。
+/// （APR-R-35、APR-INV-3。Q-APR-19 で決定）。
 pub fn arrange(anchor: Anchor, sizes: &[Size], gap: u32, max_height: u32) -> Arranged {
     let mut height = 0u64;
     let shown = sizes
