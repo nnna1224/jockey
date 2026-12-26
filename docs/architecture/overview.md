@@ -255,7 +255,7 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `Focus`（R3） | `privacy_flow` | `HiddenState::on_focus` で自動非表示を決め直す（PRV-R-7, PRV-R-12） |
 | （どの Event の後でも） | `stop_flow` | 前回の `StopState`（`Engine` の状態として持つ）と今の `StopState`（`control::is_paused` と、R3 では `HiddenState::is_shown` から作る）を `shared::transition` で比べ、前回の値を今の値にする。`Enter` なら全機能の `stop`（`key`・`mouse`、R2 の `grouping::enter_stop`）と `DisplayList::clear` をこの 1 か所で呼び、`Effect::Redraw` を返す（OV-R-2）。`Leave` なら R2 の `grouping::leave_stop` を呼び、`ResyncState` を `Awaiting { since: now }`（取り直し待ち）にし、`Effect::RequestPressedSnapshot` を返す（OV-R-7、KEY-R-18、MOU-R-13、PRV-R-6） |
 
-`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Key` の `privacy_flow` と `Pressed` の `stop_flow` のように前段の流れが「捨てる／使う」を返すときは、`engine` はその値で次の流れを呼ぶかだけを決める。流れから流れは呼ばない（6 節）。F4 では、`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
+`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Key` の `privacy_flow` と `Pressed` の `stop_flow` のように前段の流れが「捨てる／使う」を返すときは、`engine` はその値で次の流れを呼ぶかだけを決める。流れから流れは呼ばない（6 節）。F4 では、R1 の `Engine` は `MonitorLayout` を持たず、Shell が `system::snapshot` で読んだ値を `Frame::screen` に渡して `Screen::place` で配置する。
 
 押下の取り直し待ち（`ResyncState`。`Engine` の状態として持ち、状態を変えるのは `stop_flow` だけ。待ちの間に押下と離しを捨てるのは `key_flow`・`mouse_flow` で、`ResyncState` を読むだけ。`Engine::new` も初期値と初期の `RequestPressedSnapshot` を `stop_flow` から得る）：
 - 表示停止の解除（`Leave`）と起動（`Engine::new`）と取りこぼし（`InputLost`。表示停止中を除く）で `Awaiting { since: now }` になり、`since` 以降に作った一覧の `Event::Pressed` が届くと `Synced` に戻る。キューでその一覧より前にある入力は、解除の前や表示停止中、取りこぼしの間に押されたものかもしれないので、`key_flow`・`mouse_flow` が押下も離しも捨てる。これがないと、表示停止中ずっと押していたキーや、押下を取りこぼしたキーのオートリピートが新しい押下として表示される（OV-R-7・KEY-R-18・PRV-R-6 に反する）。
@@ -450,7 +450,7 @@ sequenceDiagram
 | ID | 確かめること | 合格の目安 | 落ちたら |
 |---|---|---|---|
 | E-MD-1 | devShell で `cargo test-core`（`--target x86_64-unknown-linux-gnu`）が通るか（ホスト向けの std とリンカがあるか） | 通る | flake の devShell にホスト向けの target とリンカを足す（ADR-0002） |
-| E-MD-2 | 終了の確認（所有者のないモーダルのタスクダイアログ。ADR-0010）を出している間も、表示が続き、トレイメニューからの一時停止・再開ができ、もう一度「終了」を選ぶと前面に出るか（反復 3 では設定ウィンドウの開閉も）。確認中のサインアウト・シャットダウンで確認が残らずに終わるか | APP-R-16 のとおりに動く | ADR-0010 の表に従う |
+| E-MD-2 | 終了の確認（所有者のないモーダルのタスクダイアログ。ADR-0010）を出している間も、表示が続き、トレイメニューからの一時停止・再開ができ、もう一度「終了」を選ぶと前面に出るか（反復 4 では設定ウィンドウの開閉も）。確認中のサインアウト・シャットダウンで確認が残らずに終わるか | APP-R-16 のとおりに動く | ADR-0010 の表に従う |
 | E-MD-3（欠番） | 取り下げた。トレイアイコンを `uID` と GUID で登録したときに Windows が残す記録の違いを調べる実験だったが、Windows 自身が残す記録は NFR-4 の対象外と決めた（Q-APP-11）ので、確かめる理由がない。ID は再利用しない | — | — |
 | E-ST-1 | 書き込みできないフォルダで保存すると失敗が返り、`jockey.ini.tmp` も残らず、フォルダの外に何も書かれないか。保存中に強制終了しても `jockey.ini` が前か後の内容のどちらかであるか | すべて満たす | `settings_file::write` の手順を見直す（ADR-0008） |
 | E-SI-1 | 2 つを同時に起動すると 1 つだけが常駐するか。強制終了の後にすぐ起動して、二重起動と誤らないか。2 つ目の起動で、常駐中の JocKey の設定ウィンドウが前面に出るか。ユーザーの簡易切り替えで別の利用者が起動した JocKey と互いに干渉しないか（`Local\` のミューテックスと `FindWindowExW(HWND_MESSAGE, …)` の探す範囲） | すべて満たす | 探し直しの時間や前面に出す手順を見直す（ADR-0009） |

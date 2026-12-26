@@ -28,7 +28,7 @@ Accepted（2026-12-25。E-DPI-1 が不合格なら、下の代替に切り替え
    - コモンコントロール v6 の依存（`Microsoft.Windows.Common-Controls`）は同じマニフェストに入れた（終了の確認のタスクダイアログ〔ADR-0010〕と設定ウィンドウのコントロールの見た目に使う）。
 2. **埋め込み**：`.rc` に `1 24 "jockey.exe.manifest"`（ID 1、RT_MANIFEST = 24）を書き、`build.rs` で devShell の `x86_64-w64-mingw32-windres` を呼んでオブジェクトを作り、`cargo:rustc-link-arg` でリンクする。外部のクレート（`embed-resource` など）は、手で呼ぶ方法が通らないときだけ使う（依存を増やさないため）。マニフェストは exe の中に入るので、exe 1 つのまま（NFR-2）。
 3. **プログラム側の約束**：
-   - 座標・大きさはすべて物理ピクセルで扱う。オーバーレイの文字サイズ・余白・角丸・距離は、表示先モニタの DPI（`GetDpiForMonitor`、または作ったウィンドウの `GetDpiForWindow`）÷ 96 を掛けて求める（APR-R-8・APR-R-12）。Domain・Application には「DPI の倍率」を値として渡し、Win32 は呼ばせない。
+   - 座標・大きさはすべて物理ピクセルで扱う。オーバーレイの文字サイズ・余白・角丸・距離は、表示先モニタの DPI（`GetDpiForMonitor`、または作ったウィンドウの `GetDpiForWindow`）÷ 96 を掛けて求める（APR-R-8・APR-R-12）。Domain・Application には DPI（整数）を値として渡し、÷ 96 の計算は Application で行う。Win32 は呼ばせない。
    - 表示先のモニタや DPI が変わったら（WM_DPICHANGED、WM_DISPLAYCHANGE）、Shell の `system` がモニタの配置と DPI を読み直して `Event::System` で Engine に渡す。オーバーレイは `UpdateLayeredWindow` で大きさを自分で決めるので、WM_DPICHANGED の推奨矩形は使わない。
    - ダブルクリックの許容範囲は物理ピクセルの押した位置と比べる。`SM_CXDOUBLECLK` を DPI に合わせて読む必要があるか（`GetSystemMetricsForDpi`）は E-IN-4 で決める。
 4. **代替（API での指定）に切り替える条件**：E-DPI-1 が不合格（devShell の windres と `build.rs` でマニフェストを exe に埋め込めない、または埋め込んでも DPI 対応が効かない）で、`embed-resource` 等を使っても解決しないとき。そのときは `main` の最初（どの HWND・スレッドより前）で `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)` を呼ぶ（v1 で呼び直す手順は持たない。NFR-5 の範囲では v2 が使える）。`asInvoker` はマニフェストがなくても既定の動作なので、OV-R-10 は変わらない。
