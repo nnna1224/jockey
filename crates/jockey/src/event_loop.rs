@@ -43,6 +43,8 @@ struct App {
     settings: Option<SettingsWindow>,
     /// 接続中のモニタ。表示の変化の知らせで読み直す（構成 5.3 の `system`）。
     monitors: MonitorLayout,
+    /// 閉じる操作で確定した値を保存している間だけ真。知らせは閉じた後に見えるメッセージボックスで出す（APR-R-20、APR-SC-84）。
+    closing_settings: bool,
 }
 
 thread_local! {
@@ -101,6 +103,7 @@ fn start(main: HWND) -> Result<App, Failure> {
         tray,
         settings: None,
         monitors,
+        closing_settings: false,
     };
     app.run_effects(effects);
     Ok(app)
@@ -253,7 +256,9 @@ impl App {
                     window.commit();
                 }
                 if let Some(settings) = window.take_edit() {
+                    self.closing_settings = notice == N::Close;
                     self.ui(UiCommand::EditSettings(settings));
+                    self.closing_settings = false;
                 }
                 if notice == N::Close {
                     self.ui(UiCommand::CloseSettings);
@@ -341,12 +346,12 @@ impl App {
         }
     }
 
-    /// 設定ウィンドウが開いていればその中に、閉じていればメッセージボックスで知らせる（構成 9 節、APP-R-17）。
+    /// 設定ウィンドウが開いていればその中に、閉じていれば（閉じる操作の確定の保存中も）メッセージボックスで知らせる（構成 9 節、APP-R-17）。
     /// メッセージボックスはモーダルなループに入るので、`App` を借りていない所で出すようにポストする。
     fn notify(&self, notice: Notice) {
         match &self.settings {
-            Some(window) => window.show_status(notice),
-            None => {
+            Some(window) if !self.closing_settings => window.show_status(notice),
+            _ => {
                 let wparam = settings_window::notice_to_wparam(notice);
                 // SAFETY: 値だけのメッセージを自分のスレッドの自分のウィンドウへポストする。
                 let _ = unsafe { PostMessageW(Some(self.main), WM_APP_NOTICE, wparam, LPARAM(0)) };
