@@ -8,25 +8,30 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::{LIM_SMALL, LoadIconMetric};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFY_ICON_MESSAGE,
     NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, DefWindowProcW, DestroyMenu,
-    DestroyWindow, GetCursorPos, IDI_APPLICATION, IDI_WARNING, LoadIconW, MENU_ITEM_FLAGS,
+    DestroyWindow, GetCursorPos, HICON, MENU_ITEM_FLAGS,
     MF_CHECKED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW,
     SendMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{Owned, PCWSTR, Result, w};
 
 use crate::window;
 
 /// アイコンの操作を受けるメッセージ。
 const WM_APP_TRAY: u32 = WM_APP + 1;
 const ICON_ID: u32 = 1;
+/// 見た目ごとのアイコンのリソース ID（`jockey.rc`。1 は exe のアイコンも兼ねる）。
+const SHOWING_ICON: u16 = 1;
+const PAUSED_ICON: u16 = 2;
 
 /// トレイからメインのウィンドウへ渡す知らせ。`WPARAM` に入れて運ぶ。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,12 +68,29 @@ pub(crate) enum Look {
     Paused,
 }
 
+/// 見た目ごとのアイコンのハンドル。持ち主は `Tray`。
+#[derive(Clone, Copy)]
+struct Icons {
+    showing: HICON,
+    paused: HICON,
+}
+
+impl Icons {
+    fn of(self, look: Look) -> HICON {
+        match look {
+            Look::Showing => self.showing,
+            Look::Paused => self.paused,
+        }
+    }
+}
+
 /// トレイのウィンドウ手続きが使う状態。メインスレッドでだけ使う。
 #[derive(Clone, Copy)]
 struct Link {
     main: HWND,
     message: u32,
     look: Look,
+    icons: Icons,
 }
 
 thread_local! {
@@ -78,10 +100,18 @@ thread_local! {
 /// 表示中のトレイアイコン。落とすとアイコンを消す。
 pub(crate) struct Tray {
     hwnd: HWND,
+    /// `Link::icons` の持ち主。トレイからアイコンを消した後（`drop` の後）に壊れる。
+    _icons: [Owned<HICON>; 2],
 }
 
 /// アイコンを出す。知らせは `main` に `message`（`WPARAM` が `Notice`）で渡す。
 pub(crate) fn create(main: HWND, message: u32) -> Result<Tray> {
+    let showing = load_icon(SHOWING_ICON)?;
+    let paused = load_icon(PAUSED_ICON)?;
+    let icons = Icons {
+        showing: *showing,
+        paused: *paused,
+    };
     let hwnd = window::create(
         w!("JocKeyTray"),
         Some(procedure),
@@ -89,26 +119,41 @@ pub(crate) fn create(main: HWND, message: u32) -> Result<Tray> {
         WS_POPUP,
         None,
     )?;
-    let tray = Tray { hwnd };
+    let tray = Tray {
+        hwnd,
+        _icons: [showing, paused],
+    };
     // 管理者として動くときも、普通の権限のエクスプローラーからの作り直しの知らせを通す（UIPI）。
     // SAFETY: 自分のウィンドウの、1 つのメッセージの受け入れの設定を変える。通せなくても、作り直しの後に出し直せないだけ。
     let _ = unsafe { ChangeWindowMessageFilterEx(hwnd, taskbar_created(), MSGFLT_ALLOW, None) };
-    let look = Look::Showing;
-    LINK.set(Some(Link {
+    let link = Link {
         main,
         message,
-        look,
-    }));
-    notify(hwnd, NIM_ADD, look)?;
+        look: Look::Showing,
+        icons,
+    };
+    LINK.set(Some(link));
+    notify(hwnd, NIM_ADD, link)?;
     Ok(tray)
+}
+
+/// exe のアイコンのリソース `id` を、トレイの小さいアイコンの大きさ（DPI に合わせた `SM_CXSMICON`）で読む。
+fn load_icon(id: u16) -> Result<Owned<HICON>> {
+    // SAFETY: 自分の exe のリソースを ID（MAKEINTRESOURCE）で読む。読んだアイコンは共有でないので Owned で壊す。
+    unsafe {
+        let instance = GetModuleHandleW(None)?.into();
+        let icon = LoadIconMetric(Some(instance), PCWSTR(usize::from(id) as _), LIM_SMALL)?;
+        Ok(Owned::new(icon))
+    }
 }
 
 impl Tray {
     /// 一時停止中かどうかの見た目に変える（APP-R-8）。メニューのチェックもこれに従う。
     pub(crate) fn set_look(&mut self, look: Look) {
         if let Some(link) = LINK.get().filter(|link| link.look != look) {
-            LINK.set(Some(Link { look, ..link }));
-            let _ = notify(self.hwnd, NIM_MODIFY, look);
+            let link = Link { look, ..link };
+            LINK.set(Some(link));
+            let _ = notify(self.hwnd, NIM_MODIFY, link);
         }
     }
 }
@@ -143,22 +188,19 @@ fn copy_text(field: &mut [u16], text: &str) {
         .for_each(|(unit, slot)| *slot = unit);
 }
 
-/// アイコンを `look` の見た目で足す（`NIM_ADD`）か変える（`NIM_MODIFY`）。
-fn notify(hwnd: HWND, message: NOTIFY_ICON_MESSAGE, look: Look) -> Result<()> {
-    let (icon, tip): (PCWSTR, _) = match look {
-        Look::Showing => (IDI_APPLICATION, "JocKey"),
-        Look::Paused => (IDI_WARNING, "JocKey（一時停止中）"),
+/// アイコンを `link.look` の見た目で足す（`NIM_ADD`）か変える（`NIM_MODIFY`）。
+fn notify(hwnd: HWND, message: NOTIFY_ICON_MESSAGE, link: Link) -> Result<()> {
+    let tip = match link.look {
+        Look::Showing => "JocKey",
+        Look::Paused => "JocKey（一時停止中）",
     };
     let mut data = icon_data(hwnd);
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = WM_APP_TRAY;
+    data.hIcon = link.icons.of(link.look);
     copy_text(&mut data.szTip, tip);
-    // SAFETY: システムの標準のアイコンを読み（共有のアイコンなので解放しない）、埋めた構造体を渡す。
-    unsafe {
-        data.hIcon = LoadIconW(None, icon)?;
-        Shell_NotifyIconW(message, &data)
-    }
-    .ok()
+    // SAFETY: 埋めた構造体を渡す。アイコンは `Tray` が持っていて、まだ壊れていない。
+    unsafe { Shell_NotifyIconW(message, &data) }.ok()
 }
 
 /// エクスプローラーが作り直したときにブロードキャストされるメッセージ。
@@ -198,7 +240,7 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
             unsafe { SendMessageW(link.main, link.message, Some(notice), None) };
         }
         (m, Some(link)) if m == taskbar_created() => {
-            let _ = notify(hwnd, NIM_ADD, link.look);
+            let _ = notify(hwnd, NIM_ADD, link);
         }
         // SAFETY: OS から受けた引数をそのまま既定の手続きに渡す。
         _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },

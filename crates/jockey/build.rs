@@ -1,4 +1,4 @@
-//! マニフェスト（PerMonitorV2・asInvoker）を MinGW の windres で exe に埋め込む（ADR-0007）。
+//! マニフェスト（PerMonitorV2・asInvoker）とアイコンを MinGW の windres で exe に埋め込む（ADR-0007）。
 
 use std::env;
 use std::error::Error;
@@ -8,6 +8,8 @@ use std::process::Command;
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=jockey.rc");
     println!("cargo:rerun-if-changed=jockey.exe.manifest");
+    println!("cargo:rerun-if-changed=../../assets/icon/jockey.ico");
+    println!("cargo:rerun-if-changed=../../assets/icon/jockey-paused.ico");
     // test-core（Linux 向け）でこのクレートは作らないが、Windows 以外では何もしない
     if env::var("CARGO_CFG_TARGET_OS")? != "windows" {
         return Ok(());

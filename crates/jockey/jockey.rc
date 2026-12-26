@@ -1,1 +1,5 @@
+// アイコン：ID の小さいものが exe のアイコンになる。1 は表示中、2 は一時停止中のトレイのアイコン（APP-R-8）。
+// .ico は tools/make-icons.sh で assets/icon/jockey.svg から作り直す。
+1 ICON "../../assets/icon/jockey.ico"
+2 ICON "../../assets/icon/jockey-paused.ico"
 1 24 "jockey.exe.manifest"

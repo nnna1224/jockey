@@ -130,7 +130,10 @@ jockey/
 │                             # [profile.release] lto = true, codegen-units = 1
 ├─ clippy.toml                # disallowed-methods / disallowed-types（10 節）
 ├─ .cargo/config.toml         # alias test-core（domain と app を Linux 向けにテスト）
-├─ flake.nix                  # ADR-0002
+├─ flake.nix                  # ADR-0002（アイコンを作り直すツールも入れる）
+├─ assets/icon/               # jockey.svg（図柄）、jockey.ico・jockey-paused.ico（生成物もリポジトリに入れる）、
+│                             # jockey-logo.svg（文字入り）、source/（受け取った元の SVG）
+├─ tools/make-icons.sh        # jockey.svg から 2 つの .ico を作り直す（ビルドには要らない）
 ├─ docs/requirements/  docs/architecture/  docs/adr/
 └─ crates/
    ├─ jockey-domain/          # lib。#![no_std] + alloc、#![forbid(unsafe_code)]。依存なし
@@ -155,7 +158,8 @@ jockey/
    │  ├─ src/settings_doc.rs  # 設定ファイルの文書 ⇔ Settings（ADR-0008。未）
    │  └─ tests/               # architecture.rs（engine と flows の import の検査）と、仕様書のシナリオのテスト
    └─ jockey/                 # bin（exe 1 つ）。依存：jockey-app、windows
-      ├─ build.rs  jockey.rc  jockey.exe.manifest   # マニフェストの埋め込み（ADR-0007。Common Controls 6 は ADR-0010）
+      ├─ build.rs  jockey.rc  jockey.exe.manifest   # マニフェストとアイコンの埋め込み（ADR-0007。Common Controls 6 は ADR-0010）。
+      │                                          # アイコン ID 1 は exe と表示中のトレイ、2 は一時停止中のトレイ
       └─ src/
          ├─ main.rs           # #![windows_subsystem = "windows"]。instance と event_loop を呼び、起動できなければ知らせるだけ
          ├─ event_loop.rs     # 束ねる上位：メインのウィンドウ、メッセージループ、キューの取り出し、Engine の呼び出し、
@@ -269,7 +273,7 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `settings_file`（未） | `read() -> Option<Vec<u8>>`（ファイルがなければ `None`。何も書かない）、`write(&str) -> Result<()>`（一時ファイルから置き換える） | APR-R-20, APR-R-22, APR-INV-11。ADR-0008 |
 | `instance` | `acquire() -> Result<Acquired>`（`First(InstanceGuard)` ｜ `AlreadyRunning`）、`notify_running()`、`listen(main: HWND) -> Result<()>`（管理者として動くときも 2 つ目の知らせを通す）。メインのウィンドウのクラス名 `MAIN_CLASS` と知らせのメッセージ `WM_APP_SECOND_INSTANCE` | APP-R-4, APP-R-17, APP-INV-1。ADR-0009 |
 | `already_running`（暫定） | `show()`：「すでに起動しています」を所有者のないメッセージボックスで出す（同時に 1 つ）。設定ウィンドウを作ったら、設定ウィンドウを開く動きに置き換えて消す（14 節） | APP-R-4 の暫定、APP-R-17（トースト・バルーンを使わない）。ADR-0009 |
-| `tray` | `create(main: HWND, message: u32) -> Result<Tray>`、`Tray::set_look(&mut self, Look)`（`Showing` ｜ `Paused`。メニューのチェックもこれに従う）。メニューで選ばれた操作と、トレイのウィンドウが受けたブロードキャストは `Notice`（`TogglePause` ｜ `Exit` ｜ `SettingChange` ｜ `EndSession`）にして、`main` へ `message`（`WPARAM` が `Notice`）で渡す。何をするかは `event_loop` が決める。トレイの再作成（`TaskbarCreated`）でアイコンを出し直す。`Tray` を落とすとアイコンを消す | APP-R-1, APP-R-5, APP-R-8, APP-R-13, APP-INV-2 |
+| `tray` | `create(main: HWND, message: u32) -> Result<Tray>`、`Tray::set_look(&mut self, Look)`（`Showing` ｜ `Paused`。メニューのチェックもこれに従う）。メニューで選ばれた操作と、トレイのウィンドウが受けたブロードキャストは `Notice`（`TogglePause` ｜ `Exit` ｜ `SettingChange` ｜ `EndSession`）にして、`main` へ `message`（`WPARAM` が `Notice`）で渡す。何をするかは `event_loop` が決める。トレイの再作成（`TaskbarCreated`）でアイコンを出し直す。`Tray` を落とすとアイコンを消す。アイコンは exe のリソース（表示中は ID 1、一時停止中は ID 2。一時停止中は図柄をグレースケールにして一時停止のマークを重ねたもの）を `LoadIconMetric` で DPI に合う小さいアイコンの大きさで読む | APP-R-1, APP-R-5, APP-R-8, APP-R-13, APP-INV-2 |
 | `exit_confirm` | `ask() -> Answer`（`Exit` ｜ `Stay`）：所有者のないモーダルのタスクダイアログで「終了しますか？」と確かめ、答えを返す。すでに出ていれば新しく出さずに前面に出して `Stay`。呼ぶ側は `App`（`Engine` を含む）を借りていない所で呼ぶ。サインアウト・シャットダウンでは呼ばない（ADR-0010） | APP-R-11, APP-R-16, APP-INV-12〜APP-INV-14 |
 | `settings_window`（未） | `open`・`focus`・`close`。操作は `Event::Ui` にしてメインスレッドで `Engine` に渡す。「終了」は `exit_confirm::ask` を通す（反復 3） | APP-R-9, APP-R-15, APP-INV-5 |
 | `system` | 目標：`snapshot() -> SystemInfo`（モニタの配置と作業領域・DPI、ダブルクリックの時間と矩形）。`WM_DISPLAYCHANGE`・`WM_SETTINGCHANGE`・`WM_DPICHANGED` で取り直す。R1 の暫定：`snapshot() -> Result<SystemInfo>`（主モニタの作業領域と DPI。描くたびに読む）と `double_click() -> DoubleClickSpec`（起動時と `WM_SETTINGCHANGE` で読み、`Event::System` で渡す）（14 節） | APR-R-6〜APR-R-8, MOU-R-16。ADR-0007 |

@@ -26,6 +26,10 @@
         packages = [
           rust
           mingw.stdenv.cc
+          # tools/make-icons.sh でアイコンを作り直すため（ビルドには要らない）
+          pkgs.imagemagick
+          pkgs.librsvg
+          pkgs.icoutils
         ];
         CARGO_BUILD_TARGET = target;
         CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingw.stdenv.cc.targetPrefix}cc";
