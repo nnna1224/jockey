@@ -1,0 +1,384 @@
+//! F1 キー入力の表示のシナリオ（key-display.md。反復 1 の範囲）。
+//! Background：表示停止していない（起動して押下の一覧が届いた後）。Caps Lock はオフ（入力される文字で表す）。
+
+mod common;
+
+use common::*;
+use jockey_app::{FunctionKey, Key, MainKey, NamedKey};
+
+// KEY-R-1, KEY-R-2：通常キーを押すと入力される文字またはキー名が表示される
+#[test]
+fn key_r_1_key_r_2_main_key_shows_typed_char_or_key_name() {
+    let f1 = Key::Main(MainKey::Function(FunctionKey::new(1).unwrap()));
+    let cases: [(Key, Option<char>, &str); 6] = [
+        (ch('A'), Some('a'), "a"),
+        (ch('1'), Some('1'), "1"),
+        (ENTER, Some('\r'), "Enter"),
+        (named(NamedKey::Space), Some(' '), "Space"),
+        (f1, None, "F1"),
+        (named(NamedKey::ArrowLeft), None, "←"),
+    ];
+    for (key, typed, shown) in cases {
+        let run = Run::started().down(key, typed).up(key);
+        assert_eq!(run.texts(), strs(&[shown]), "{shown}");
+    }
+}
+
+// KEY-R-2：IME オンでも変換結果ではなくキーを表示する（Shell は IME を通さない文字を渡す）
+#[test]
+fn key_r_2_ime_on_shows_keys_not_conversion() {
+    let run = Run::started().tap_char(ch('K'), 'k').tap_char(ch('A'), 'a');
+    assert_eq!(run.texts(), strs(&["k", "a"]));
+}
+
+// KEY-R-3：同じキーを続けて押すと回数分表示される
+#[test]
+fn key_r_3_same_key_repeated_shows_each() {
+    let run = Run::started()
+        .tap_char(ch('A'), 'a')
+        .tap_char(ch('A'), 'a')
+        .tap_char(ch('A'), 'a');
+    assert_eq!(run.texts(), strs(&["a", "a", "a"]));
+}
+
+// KEY-R-4：修飾キーと通常キーを 1 項目で表示する
+#[test]
+fn key_r_4_modifier_and_key_make_one_item() {
+    let run = Run::started()
+        .press(CTRL)
+        .type_down(ch('C'), '\u{3}')
+        .up(ch('C'))
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + C"]));
+}
+
+// KEY-R-4：Shift だけを伴う文字キーは入力される文字で表示する
+#[test]
+fn key_r_4_shift_only_shows_typed_char() {
+    let shift_a = Run::started().press(SHIFT).tap_char(ch('A'), 'A').up(SHIFT);
+    assert_eq!(shift_a.texts(), strs(&["A"]));
+    let shift_1 = Run::started().press(SHIFT).tap_char(ch('1'), '!').up(SHIFT);
+    assert_eq!(shift_1.texts(), strs(&["!"]));
+    let shift_enter = Run::started().press(SHIFT).tap(ENTER).up(SHIFT);
+    assert_eq!(shift_enter.texts(), strs(&["Shift + Enter"]));
+    let ctrl_shift_s = Run::started()
+        .press(CTRL)
+        .press(SHIFT)
+        .tap_char(ch('S'), '\u{13}')
+        .up(SHIFT)
+        .up(CTRL);
+    assert_eq!(ctrl_shift_s.texts(), strs(&["Ctrl + Shift + S"]));
+}
+
+// KEY-R-1, KEY-R-2, KEY-R-4：Caps Lock がオンのときも入力される文字で表示する（組み合わせはキー名のまま）
+#[test]
+fn key_r_4_caps_lock_on_follows_typed_char() {
+    let a = Run::started().tap_char(ch('A'), 'A');
+    assert_eq!(a.texts(), strs(&["A"]));
+    let shift_a = Run::started().press(SHIFT).tap_char(ch('A'), 'a').up(SHIFT);
+    assert_eq!(shift_a.texts(), strs(&["a"]));
+    let ctrl_c = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), '\u{3}')
+        .up(CTRL);
+    assert_eq!(ctrl_c.texts(), strs(&["Ctrl + C"]));
+}
+
+// KEY-R-5：修飾キーの並びは押した順によらない
+#[test]
+fn key_r_5_modifier_order_is_fixed() {
+    let ctrl_first = Run::started()
+        .press(CTRL)
+        .press(SHIFT)
+        .tap_char(ch('S'), 's');
+    let shift_first = Run::started()
+        .press(SHIFT)
+        .press(CTRL)
+        .tap_char(ch('S'), 's');
+    let all = Run::started()
+        .press(WIN)
+        .press(ALT)
+        .press(SHIFT)
+        .press(CTRL)
+        .tap_char(ch('A'), 'a');
+    assert_eq!(ctrl_first.texts(), strs(&["Ctrl + Shift + S"]));
+    assert_eq!(shift_first.texts(), strs(&["Ctrl + Shift + S"]));
+    assert_eq!(all.texts(), strs(&["Ctrl + Shift + Alt + Win + A"]));
+}
+
+// KEY-R-19：左右の修飾キーは区別しない
+#[test]
+fn key_r_19_left_and_right_modifiers_are_the_same() {
+    let run = Run::started()
+        .press(CTRL)
+        .press(RIGHT_CTRL)
+        .up(CTRL)
+        .tap_char(ch('C'), 'c')
+        .up(RIGHT_CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + C"]));
+}
+
+// KEY-R-6：修飾キーを押したまま別のキーを押すと別の項目になる
+#[test]
+fn key_r_6_each_key_under_modifier_is_new_item() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .tap_char(ch('V'), 'v')
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + V"]));
+}
+
+// KEY-R-7：組み合わせ後に足した修飾キーは次の組み合わせに入る
+#[test]
+fn key_r_7_added_modifier_joins_next_combo() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .press(SHIFT)
+        .tap_char(ch('V'), 'v')
+        .up(SHIFT)
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + Shift + V"]));
+}
+
+// KEY-R-7：組み合わせ後に一部を離すと残りの修飾キーで組み合わせる
+#[test]
+fn key_r_7_partial_release_uses_remaining_modifiers() {
+    let run = Run::started()
+        .press(CTRL)
+        .press(SHIFT)
+        .tap_char(ch('S'), 's')
+        .up(SHIFT)
+        .tap_char(ch('P'), 'p')
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift + S", "Ctrl + P"]));
+}
+
+// KEY-R-7：組み合わせ後に修飾キーを足して離しても単独押しは出ない（暫定、Q-KEY-6）
+#[test]
+fn key_r_7_modifier_added_after_combo_is_not_shown_alone() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .press(SHIFT)
+        .up(SHIFT)
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + C"]));
+}
+
+// KEY-R-8：修飾キーを押した瞬間に修飾キーを表示し、押している間は消え始めず、離した時点から数える
+#[test]
+fn key_r_8_modifier_shows_on_press_and_counts_from_release() {
+    let held = Run::started().press(WIN);
+    assert_eq!(held.texts(), strs(&["Win"]));
+    let held = held.wait(10_000);
+    assert_eq!(held.opacities(), [1.0]);
+    assert_eq!(held.deadline(), None);
+    let released = held.up(WIN);
+    assert_eq!(released.deadline(), Some(released.now + 2000));
+}
+
+// KEY-R-8：修飾キー単独の項目は続けて押した通常キーとの組み合わせに置き換わる
+#[test]
+fn key_r_8_modifier_item_is_replaced_by_combo() {
+    let run = Run::started().press(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl"]));
+    let run = run.type_down(ch('C'), 'c');
+    assert_eq!(run.texts(), strs(&["Ctrl + C"]));
+}
+
+// KEY-R-8, KEY-R-4：Shift の単独の項目は入力される文字に置き換わる
+#[test]
+fn key_r_8_shift_item_is_replaced_by_typed_char() {
+    let run = Run::started().press(SHIFT).type_down(ch('A'), 'A');
+    assert_eq!(run.texts(), strs(&["A"]));
+}
+
+// KEY-R-9：修飾キーを足すと同じ項目の表記が更新される
+#[test]
+fn key_r_9_added_modifier_updates_same_item() {
+    let run = Run::started().press(CTRL).press(SHIFT);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
+}
+
+// KEY-R-9：修飾キーの一部を先に離しても項目は増えず表記も変わらない（暫定、Q-KEY-5）
+#[test]
+fn key_r_9_partial_release_keeps_item_and_label() {
+    let run = Run::started().press(CTRL).press(SHIFT).up(SHIFT);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
+    assert_eq!(run.deadline(), None, "まだ表示時間を数えていない");
+    let run = run.up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
+    assert_eq!(run.deadline(), Some(run.now + 2000));
+}
+
+// KEY-R-10：修飾キー単独の項目が出ている間のマウス操作でその項目が消える
+#[test]
+fn key_r_10_mouse_removes_modifier_item() {
+    use jockey_app::MouseButton::Left;
+    let run = Run::started().press(CTRL).mouse_down(Left);
+    assert_eq!(run.texts(), strs(&["Ctrl + 左クリック"]));
+    let run = run.mouse_up(Left).up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + 左クリック"]));
+}
+
+// KEY-R-10, KEY-R-13：修飾キー単独の項目を消してから F2 がラベルを足すので他の項目は押し出されない
+#[test]
+fn key_r_10_removing_modifier_item_first_keeps_other_items() {
+    use jockey_app::MouseButton::Left;
+    let run = Run::started().fill(4).press(CTRL);
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "Ctrl"]));
+    let run = run.mouse_down(Left);
+    assert_eq!(
+        run.texts(),
+        strs(&["1", "2", "3", "4", "Ctrl + 左クリック"])
+    );
+}
+
+// KEY-R-10, KEY-R-7：修飾キーを押したままマウス操作の後に押した通常キーは新しい組み合わせになる
+#[test]
+fn key_r_10_key_after_mouse_is_new_combo() {
+    use jockey_app::MouseButton::Left;
+    let run = Run::started()
+        .press(CTRL)
+        .click(Left)
+        .tap_char(ch('C'), 'c')
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + 左クリック", "Ctrl + C"]));
+}
+
+// KEY-R-11, KEY-INV-5：オートリピートの押下は項目を増やさない（反復 1 は秒数を添えない）
+#[test]
+fn key_inv_5_auto_repeat_adds_nothing() {
+    let run = Run::started()
+        .press(ARROW_RIGHT)
+        .press(ARROW_RIGHT)
+        .press(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["→"]));
+    let run = Run::started().press(CTRL).press(CTRL).wait(1000);
+    assert_eq!(run.texts(), strs(&["Ctrl"]));
+}
+
+// KEY-R-12：離してから表示時間が経つと消え始め、フェードアウトが終わると消える
+#[test]
+fn key_r_12_fades_after_display_time_then_disappears() {
+    let run = Run::started().tap_char(ch('A'), 'a');
+    let released_at = run.now;
+    let run = run.wait(1999);
+    assert_eq!(run.opacities(), [1.0], "表示時間が経つ前は表示されたまま");
+    let run = run.wait(151);
+    assert_eq!(run.now - released_at, 2150);
+    assert_eq!(run.opacities(), [0.5]);
+    let run = run.wait(150);
+    assert!(run.texts().is_empty());
+    assert_eq!(run.deadline(), None);
+}
+
+// KEY-R-12：修飾キーを押したままでも通常キーを離せば数え始める
+#[test]
+fn key_r_12_combo_counts_from_main_key_release() {
+    let run = Run::started().press(CTRL).tap_char(ch('C'), 'c');
+    assert_eq!(run.deadline(), Some(run.now + 2000));
+}
+
+// KEY-R-13：上限ちょうどになるまでは何も消えない
+#[test]
+fn key_r_13_up_to_capacity_nothing_is_removed() {
+    let run = Run::started().fill(4).tap_char(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
+}
+
+// KEY-R-13：上限を超えると最も古い項目がすぐ消える
+#[test]
+fn key_r_13_over_capacity_removes_oldest() {
+    let run = Run::started().fill(5).tap_char(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["2", "3", "4", "5", "b"]));
+}
+
+// KEY-R-13：マウスのラベルもキーの項目と同じ上限に数える
+#[test]
+fn key_r_13_mouse_label_shares_capacity() {
+    let run = Run::started()
+        .click(jockey_app::MouseButton::Left)
+        .fill(4)
+        .tap_char(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
+}
+
+// KEY-R-13：フェードアウト中の項目も上限に数える
+#[test]
+fn key_r_13_fading_item_counts() {
+    let run = Run::started().tap_char(ch('A'), 'a').wait(2100).fill(4);
+    assert!(run.opacities()[0] < 1.0, "最も古い項目がフェードアウト中");
+    let run = run.tap_char(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
+}
+
+// KEY-R-13, KEY-R-11：押下中の項目も上限超過で押し出され、押し続けても戻らない
+#[test]
+fn key_r_13_pushed_out_held_item_never_returns() {
+    let run = Run::started()
+        .press(ARROW_RIGHT)
+        .fill(4)
+        .tap_char(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
+    let run = run.press(ARROW_RIGHT).up(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
+}
+
+// KEY-R-20：R1 では 1 項目 1 行で縦に並ぶ（Frame は古い順に 1 項目ずつ持つ。反復 1 は秒数を添えない）
+#[test]
+fn key_r_20_items_are_listed_oldest_first() {
+    let run = Run::started()
+        .tap_char(ch('A'), 'a')
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .up(CTRL)
+        .tap(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["a", "Ctrl + C", "→"]));
+}
+
+// KEY-R-14：日本語キーボード固有キーを表示する
+#[test]
+fn key_r_14_japanese_keys() {
+    let cases = [
+        (NamedKey::HankakuZenkaku, "半角/全角"),
+        (NamedKey::Henkan, "変換"),
+        (NamedKey::Muhenkan, "無変換"),
+        (NamedKey::KatakanaHiragana, "カタカナ/ひらがな"),
+    ];
+    for (key, shown) in cases {
+        assert_eq!(Run::started().tap(named(key)).texts(), strs(&[shown]));
+    }
+}
+
+// KEY-R-18：押下を受け取っていないキーの離すは無視する
+#[test]
+fn key_r_18_release_of_key_pressed_before_launch_is_ignored() {
+    let run = Run::launched().snapshot([ch('A')]).up(ch('A'));
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-18：押下を受け取っていないキーのオートリピートは表示しない。離してから押せば表示する
+#[test]
+fn key_r_18_auto_repeat_of_key_pressed_before_launch_is_ignored() {
+    let run = Run::launched()
+        .snapshot([ch('A')])
+        .type_down(ch('A'), 'a')
+        .type_down(ch('A'), 'a');
+    assert!(run.texts().is_empty());
+    let run = run.up(ch('A')).type_down(ch('A'), 'a');
+    assert_eq!(run.texts(), strs(&["a"]));
+}
+
+// KEY-R-18, KEY-INV-9：押下を受け取っていない修飾キーは F2 が読む修飾キーに入らない
+#[test]
+fn key_inv_9_modifier_held_before_launch_is_not_combined() {
+    let run = Run::launched()
+        .snapshot([CTRL])
+        .press(CTRL)
+        .click(jockey_app::MouseButton::Left)
+        .up(CTRL);
+    assert_eq!(run.texts(), strs(&["左クリック"]));
+}

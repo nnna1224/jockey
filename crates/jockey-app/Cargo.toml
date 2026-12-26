@@ -1,0 +1,10 @@
+[package]
+name = "jockey-app"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jockey-domain = { path = "../jockey-domain" }
+
+[lints]
+workspace = true

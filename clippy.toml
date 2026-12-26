@@ -1,0 +1,19 @@
+# NFR-3・NFR-4：ファイルは settings_file が Win32 で扱い、std からは触れない。ネットワークは使わない（構成 10 節）
+disallowed-methods = [
+    "std::env::temp_dir",
+    "std::fs::copy",
+    "std::fs::create_dir",
+    "std::fs::create_dir_all",
+    "std::fs::read",
+    "std::fs::read_to_string",
+    "std::fs::remove_file",
+    "std::fs::rename",
+    "std::fs::write",
+]
+disallowed-types = [
+    "std::fs::File",
+    "std::fs::OpenOptions",
+    "std::net::TcpListener",
+    "std::net::TcpStream",
+    "std::net::UdpSocket",
+]

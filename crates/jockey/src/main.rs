@@ -1,3 +1,5 @@
+// 次の作業の Shell が Engine を使うまで、app への依存をつなぎ留める（構成 6 節：jockey → jockey-app）。
+use jockey_app as _;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{

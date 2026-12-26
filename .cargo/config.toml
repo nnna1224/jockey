@@ -1,0 +1,3 @@
+[alias]
+# domain と app を Linux 向けにテストする（ADR-0003。devShell の既定のターゲットは Windows）
+test-core = "test -p jockey-domain -p jockey-app --target x86_64-unknown-linux-gnu"

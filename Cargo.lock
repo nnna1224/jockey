@@ -6,8 +6,20 @@ version = 4
 name = "jockey"
 version = "0.1.0"
 dependencies = [
+ "jockey-app",
  "windows",
 ]
+
+[[package]]
+name = "jockey-app"
+version = "0.1.0"
+dependencies = [
+ "jockey-domain",
+]
+
+[[package]]
+name = "jockey-domain"
+version = "0.1.0"
 
 [[package]]
 name = "proc-macro2"
