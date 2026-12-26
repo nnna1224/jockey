@@ -52,7 +52,7 @@ fn key_r_4_modifier_and_key_make_one_item() {
     assert_eq!(run.texts(), strs(&["Ctrl + C"]));
 }
 
-// KEY-R-4：Shift だけを伴う文字キーは入力される文字で表示する
+// KEY-R-4, KEY-INV-3, KEY-INV-16：Shift だけを伴う文字キーは入力される文字で表示する
 #[test]
 fn key_r_4_shift_only_shows_typed_char() {
     let shift_a = Run::started().press(SHIFT).tap_char(ch('A'), 'A').up(SHIFT);
@@ -70,7 +70,7 @@ fn key_r_4_shift_only_shows_typed_char() {
     assert_eq!(ctrl_shift_s.texts(), strs(&["Ctrl + Shift + S"]));
 }
 
-// KEY-R-1, KEY-R-2, KEY-R-4：Caps Lock がオンのときも入力される文字で表示する（組み合わせはキー名のまま）
+// KEY-R-1, KEY-R-2, KEY-R-4, KEY-INV-16：Caps Lock がオンのときも入力される文字で表示する（組み合わせはキー名のまま）
 #[test]
 fn key_r_4_caps_lock_on_follows_typed_char() {
     let a = Run::started().tap_char(ch('A'), 'A');
@@ -84,7 +84,7 @@ fn key_r_4_caps_lock_on_follows_typed_char() {
     assert_eq!(ctrl_c.texts(), strs(&["Ctrl + C"]));
 }
 
-// KEY-R-5：修飾キーの並びは押した順によらない
+// KEY-R-5, KEY-INV-4：修飾キーの並びは押した順によらない
 #[test]
 fn key_r_5_modifier_order_is_fixed() {
     let ctrl_first = Run::started()
@@ -155,7 +155,7 @@ fn key_r_7_partial_release_uses_remaining_modifiers() {
     assert_eq!(run.texts(), strs(&["Ctrl + Shift + S", "Ctrl + P"]));
 }
 
-// KEY-R-7：組み合わせ後に修飾キーを足して離しても単独押しは出ない（暫定、Q-KEY-6）
+// KEY-R-7, KEY-INV-7：組み合わせ後に修飾キーを足して離しても単独押しは出ない（暫定、Q-KEY-6）
 #[test]
 fn key_r_7_modifier_added_after_combo_is_not_shown_alone() {
     let run = Run::started()
@@ -167,7 +167,7 @@ fn key_r_7_modifier_added_after_combo_is_not_shown_alone() {
     assert_eq!(run.texts(), strs(&["Ctrl + C"]));
 }
 
-// KEY-R-8：修飾キーを押した瞬間に修飾キーを表示し、押している間は消え始めず、離した時点から数える
+// KEY-R-8, APR-R-15, APR-SC-40：修飾キーを押した瞬間に修飾キーを表示し、押している間は消え始めず、離した時点から数える
 #[test]
 fn key_r_8_modifier_shows_on_press_and_counts_from_release() {
     let held = Run::started().press(WIN);
@@ -207,7 +207,7 @@ fn key_r_9_added_modifier_updates_same_item() {
     assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
 }
 
-// KEY-R-9：修飾キーの一部を先に離しても項目は増えず表記も変わらない（暫定、Q-KEY-5）
+// KEY-R-9, KEY-INV-8：修飾キーの一部を先に離しても項目は増えず表記も変わらない（暫定、Q-KEY-5）
 #[test]
 fn key_r_9_partial_release_keeps_item_and_label() {
     let run = Run::started().press(CTRL).press(SHIFT);
@@ -234,7 +234,7 @@ fn key_r_10_mouse_removes_modifier_item() {
     assert_eq!(run.texts(), strs(&["Ctrl + 左クリック"]));
 }
 
-// KEY-R-10, KEY-R-13：修飾キー単独の項目を消してから F2 がラベルを足すので他の項目は押し出されない
+// KEY-R-10, KEY-R-13, KEY-INV-14：修飾キー単独の項目を消してから F2 がラベルを足すので他の項目は押し出されない
 #[test]
 fn key_r_10_removing_modifier_item_first_keeps_other_items() {
     use jockey_app::MouseButton::Left;
@@ -274,7 +274,7 @@ fn key_inv_5_auto_repeat_adds_nothing() {
 
 // 長押しのしきい値は 1.0 秒、秒数の表記は「1.2秒」（Q-6 で決定）。`wait(ms)` は押してからの経過をちょうど ms 進める。
 
-// KEY-R-11：長押しで項目は増えず押している秒数が数え上がる
+// KEY-R-11, KEY-INV-10：長押しで項目は増えず押している秒数が数え上がる
 #[test]
 fn key_r_11_hold_counts_up_seconds_in_one_item() {
     let run = Run::started()
@@ -288,7 +288,7 @@ fn key_r_11_hold_counts_up_seconds_in_one_item() {
     assert_eq!(run.texts(), strs(&["→ 1.7秒"]));
 }
 
-// KEY-R-11, KEY-R-12：離すと秒数はその時点で止まり、離した時点から表示時間を数える
+// KEY-R-11, KEY-R-12, KEY-INV-15, APR-R-16：離すと秒数はその時点で止まり、離した時点から表示時間を数える
 #[test]
 fn key_r_11_release_freezes_seconds_and_starts_display_time() {
     let run = Run::started().press(ARROW_RIGHT).wait(1199).up(ARROW_RIGHT);
@@ -315,7 +315,7 @@ fn key_r_11_seconds_start_exactly_at_threshold() {
     assert_eq!(run.wait(1).texts(), strs(&["→ 1.0秒"]));
 }
 
-// KEY-R-11（例外）：しきい値の前にオートリピートが届いても秒数は添えない
+// KEY-R-11, KEY-INV-15（例外）：しきい値の前にオートリピートが届いても秒数は添えない
 #[test]
 fn key_r_11_auto_repeat_before_threshold_adds_no_seconds() {
     let run = Run::started()
@@ -388,7 +388,7 @@ fn key_r_11_held_item_schedules_redraw_each_tenth() {
     assert_eq!(run.deadline(), Some(pressed + 1100));
 }
 
-// KEY-R-12：離してから表示時間が経つと消え始め、フェードアウトが終わると消える
+// KEY-R-12, APR-R-15, APR-SC-22, APR-SC-25：離してから表示時間が経つと消え始め、フェードアウトが終わると消える
 #[test]
 fn key_r_12_fades_after_display_time_then_disappears() {
     let run = Run::started().tap_char(ch('A'), 'a');
@@ -459,7 +459,7 @@ fn key_r_13_pushed_out_held_item_never_returns() {
     assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
 }
 
-// KEY-R-20：R1 では 1 項目 1 行で縦に並ぶ（Frame は古い順に 1 項目ずつ持つ）
+// KEY-R-20, OV-R-9, APR-R-32, APR-SC-66：R1 では 1 項目 1 行で縦に並ぶ（Frame は古い順に 1 項目ずつ持つ）
 #[test]
 fn key_r_20_items_are_listed_oldest_first() {
     let run = Run::started()
@@ -527,7 +527,7 @@ fn key_r_15_entering_stop_removes_all_items() {
     assert_eq!(run.deadline(), None);
 }
 
-// KEY-R-15（例外）：表示停止中は表示しない
+// KEY-R-15, KEY-INV-11（例外）：表示停止中は表示しない
 #[test]
 fn key_r_15_nothing_is_shown_while_stopped() {
     let run = Run::started().toggle_pause().tap_char(ch('A'), 'a');
@@ -692,7 +692,7 @@ fn key_r_21_no_merge_into_pushed_out_item() {
     assert_eq!(run.texts(), strs(&["2", "3", "4", "5", "b"]));
 }
 
-// KEY-R-22：組み合わせから通常キーを離して修飾キーを押し続けると、時間の経過だけで新しい項目になる
+// KEY-R-22, KEY-INV-20：組み合わせから通常キーを離して修飾キーを押し続けると、時間の経過だけで新しい項目になる
 #[test]
 fn key_r_22_leftover_modifier_becomes_new_item() {
     let run = Run::started().press(CTRL).tap_char(ch('S'), 's');
@@ -707,7 +707,7 @@ fn key_r_22_leftover_modifier_becomes_new_item() {
     assert_eq!(run.wait(500).texts(), strs(&["Ctrl + S", "Ctrl 1.5秒"]));
 }
 
-// KEY-R-22（境界）：残った修飾キーをしきい値の前に離せば何も足さない
+// KEY-R-22, KEY-INV-20（境界）：残った修飾キーをしきい値の前に離せば何も足さない
 #[test]
 fn key_r_22_leftover_released_before_threshold_adds_nothing() {
     for before in [899, 998] {
@@ -722,7 +722,7 @@ fn key_r_22_leftover_released_before_threshold_adds_nothing() {
     }
 }
 
-// KEY-R-22, KEY-R-12：組み合わせから修飾キーを離して通常キーを押し続けると新しい項目になる
+// KEY-R-22, KEY-R-12, KEY-INV-19：組み合わせから修飾キーを離して通常キーを押し続けると新しい項目になる
 #[test]
 fn key_r_22_leftover_main_key_becomes_new_item() {
     let run = Run::started()
@@ -869,7 +869,7 @@ fn key_r_23_alt_tab_three_times_shows_each_on_release() {
     assert_eq!(run.opacities(), [1.0, 1.0, 1.0]);
 }
 
-// KEY-R-23：確定した項目は離した時点から表示時間を数え、秒数を添えない
+// KEY-R-23, KEY-INV-21：確定した項目は離した時点から表示時間を数え、秒数を添えない
 #[test]
 fn key_r_23_tapped_item_counts_from_release_without_seconds() {
     let run = Run::started().press(ALT).up(TAB);
@@ -897,7 +897,7 @@ fn key_r_23_win_tab() {
     assert_eq!(run.texts(), strs(&["Win + Tab"]));
 }
 
-// KEY-R-23（例外）：修飾キーなしで押すのない離すが来ても何も出さない
+// KEY-R-23, KEY-INV-21（例外）：修飾キーなしで押すのない離すが来ても何も出さない
 #[test]
 fn key_r_23_unpressed_release_without_modifier_shows_nothing() {
     let run = Run::started().up(TAB).wait(1000);

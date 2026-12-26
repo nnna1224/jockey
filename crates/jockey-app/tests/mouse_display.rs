@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use jockey_app::MouseButton::{self, Left, Middle, Right, X1, X2};
-use jockey_app::WheelDirection;
+use jockey_app::{MouseInput, Point, WheelDirection};
 
 // MOU-R-1：左ボタンを押すとラベルが出る／5 つのボタンそれぞれが表示される
 #[test]
@@ -23,7 +23,7 @@ fn mou_r_1_each_button_shows_label() {
     }
 }
 
-// MOU-R-2：2 つのボタンを同時に押すとラベルは 2 つ
+// MOU-R-2, MOU-INV-1：2 つのボタンを同時に押すとラベルは 2 つ
 #[test]
 fn mou_r_2_two_buttons_make_two_labels() {
     let run = Run::started().mouse_down(Left).mouse_down(Right);
@@ -44,6 +44,37 @@ fn mou_r_14_labels_share_display_list_in_order() {
     assert_eq!(run.texts(), strs(&["a", "左クリック"]));
 }
 
+// MOU-R-3：表示するボタンは 5 つだけ。`MouseButton` にボタンを足すとこの match が網羅でなくなり、コンパイルが通らない
+// （5 つ以外のボタンの通知を捨てるのは Shell で、実機で確かめる）
+#[test]
+fn mou_r_3_only_five_buttons_are_shown() {
+    for button in [Left, Right, Middle, X1, X2] {
+        match button {
+            Left | Right | Middle | X1 | X2 => {}
+        }
+        assert_eq!(Run::started().mouse_down(button).texts().len(), 1);
+    }
+}
+
+// MOU-R-9, MOU-INV-7：カーソル移動だけではラベルを作らない。`MouseInput` は押す・離す・ホイールだけで、カーソル移動を
+// 足すとこの match が網羅でなくなり、コンパイルが通らない（移動を捨てるのは Shell で、実機で確かめる）
+#[test]
+fn mou_r_9_cursor_move_is_not_an_input() {
+    let inputs = [
+        MouseInput::ButtonDown(Left, Point::new(0, 0)),
+        MouseInput::ButtonUp(Left),
+        MouseInput::Wheel(WheelDirection::Up),
+    ];
+    for input in inputs {
+        let labels = match input {
+            MouseInput::ButtonDown(..) | MouseInput::Wheel(_) => 1,
+            MouseInput::ButtonUp(_) => 0,
+        };
+        let run = Run::started().send(jockey_app::Event::Mouse(input));
+        assert_eq!(run.texts().len(), labels, "{input:?}");
+    }
+}
+
 // MOU-R-4, MOU-INV-2：押している間は消えない
 #[test]
 fn mou_r_4_held_label_stays() {
@@ -52,7 +83,7 @@ fn mou_r_4_held_label_stays() {
     assert_eq!(run.opacities(), [1.0]);
 }
 
-// MOU-R-4, MOU-INV-8：離すと表示時間のあと消える／表示時間ちょうどまでは消え始めない
+// MOU-R-4, MOU-INV-8, APR-R-15：離すと表示時間のあと消える／表示時間ちょうどまでは消え始めない
 #[test]
 fn mou_r_4_released_label_disappears_after_display_and_fade() {
     let run = Run::started().mouse_down(Left).mouse_up(Left).wait(1999);
@@ -61,7 +92,7 @@ fn mou_r_4_released_label_disappears_after_display_and_fade() {
     assert!(run.texts().is_empty());
 }
 
-// MOU-R-10：消えていく途中（Shown・Fading）に押し直すと新しいラベルになり、元は時間で消える
+// MOU-R-10, APR-R-16：消えていく途中（Shown・Fading）に押し直すと新しいラベルになり、元は時間で消える
 #[test]
 fn mou_r_10_repress_while_fading_adds_new_label() {
     // 間隔内（Shown）は位置を外して、間隔外（Fading）は同じ位置で押し直し、ダブルクリックの判定を満たさない
@@ -316,7 +347,7 @@ fn mou_r_16_double_after_first_label_pushed_out_is_added() {
 
 // MOU-R-16（暫定、Q-MOU-13）：X1・X2 はダブルクリックにまとめない
 #[test]
-fn q_mou_13_x_buttons_are_not_merged() {
+fn mou_r_16_q_mou_13_x_buttons_are_not_merged() {
     let run = Run::started().click(X1).mouse_down(X1);
     assert_eq!(run.texts(), strs(&["戻る", "戻る"]));
 }
@@ -349,7 +380,7 @@ fn mou_r_6_entering_stop_removes_labels() {
     assert!(run.texts().is_empty());
 }
 
-// MOU-R-6, MOU-R-13（例外）：表示停止の解除後に前の押下の「離した」通知が来てもラベルは作られない
+// MOU-R-6, MOU-R-13, MOU-INV-9（例外）：表示停止の解除後に前の押下の「離した」通知が来てもラベルは作られない
 #[test]
 fn mou_r_13_release_after_stop_is_ignored() {
     let run = Run::started()

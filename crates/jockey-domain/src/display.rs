@@ -289,8 +289,9 @@ mod tests {
         assert_eq!(shown(&list, 5000), [('a', 1.0), ('c', 1.0)]);
     }
 
+    // KEY-R-8, KEY-R-10：修飾キー単独の項目の置き換え・取り除きは押下中の項目にだけ効く
     #[test]
-    fn replace_and_remove_touch_only_held_items() {
+    fn key_r_8_key_r_10_replace_and_remove_touch_only_held_items() {
         let mut list = list(5);
         list.push_released('a', at(0));
         list.push_held('a', at(0));
@@ -311,8 +312,9 @@ mod tests {
         assert_eq!(list.held().count(), 1);
     }
 
+    // MOU-R-16：2 回目の押下は 1 回目のラベルをその場で置き換えて押下中に戻す
     #[test]
-    fn rehold_newest_replaces_in_place_and_holds_again() {
+    fn mou_r_16_rehold_newest_replaces_in_place_and_holds_again() {
         let mut list = list(5);
         list.push_released('a', at(0));
         list.push_released('a', at(0));
@@ -322,8 +324,9 @@ mod tests {
         assert_eq!(list.rehold_newest(|c| *c == 'x', 'X', at(2150)), Some('X'));
     }
 
+    // MOU-R-16（例外）：1 回目のラベルが消えていれば置き換えず、新しいラベルとして返す
     #[test]
-    fn rehold_newest_ignores_items_already_gone() {
+    fn mou_r_16_rehold_newest_ignores_items_already_gone() {
         let mut list = list(5);
         list.push_released('a', at(0));
         assert_eq!(list.rehold_newest(|_| true, 'A', at(2300)), Some('A'));

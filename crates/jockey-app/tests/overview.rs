@@ -113,9 +113,9 @@ fn ov_r_7_input_after_resume_before_snapshot_is_discarded() {
     assert!(run.texts().is_empty());
 }
 
-// ADR-0006 の 5：取りこぼしを受けたら取り直し待ちに入り、押下の一覧を求める。待ちの間の押下と離しは捨てる
+// OV-R-7（ADR-0006 の 5）：取りこぼしを受けたら取り直し待ちに入り、押下の一覧を求める。待ちの間の押下と離しは捨てる
 #[test]
-fn adr_0006_input_lost_awaits_snapshot() {
+fn ov_r_7_input_lost_awaits_snapshot() {
     let run = Run::started().lose_input();
     assert_eq!(run.effects, [Effect::RequestPressedSnapshot]);
     let run = run.tap_char(ch('A'), 'a').mouse_down(MouseButton::Left);
@@ -126,16 +126,16 @@ fn adr_0006_input_lost_awaits_snapshot() {
     assert_eq!(run.texts(), strs(&["b"]));
 }
 
-// ADR-0006 の 5：表示停止中の取りこぼしは、解除のときの取り直しに任せる
+// OV-R-2, OV-R-7（ADR-0006 の 5）：表示停止中の取りこぼしは、解除のときの取り直しに任せる
 #[test]
-fn adr_0006_input_lost_while_stopped_does_nothing() {
+fn ov_r_7_input_lost_while_stopped_does_nothing() {
     let run = Run::started().toggle_pause().lose_input();
     assert_eq!(run.effects, []);
 }
 
-// ADR-0006 の 5、KEY-R-12：取りこぼしの間に離したキーは、一覧の時刻で離したとみなす（項目は消さない）
+// OV-R-7, KEY-R-12（ADR-0006 の 5）：取りこぼしの間に離したキーは、一覧の時刻で離したとみなす（項目は消さない）
 #[test]
-fn adr_0006_key_released_while_lost_is_released_at_snapshot() {
+fn ov_r_7_key_released_while_lost_is_released_at_snapshot() {
     let run = Run::started()
         .press(ARROW_RIGHT)
         .wait(1000)
@@ -151,9 +151,9 @@ fn adr_0006_key_released_while_lost_is_released_at_snapshot() {
     );
 }
 
-// ADR-0006 の 5、KEY-INV-6：追跡していて一覧にあるキーは押下中のまま
+// OV-R-7, KEY-INV-6（ADR-0006 の 5）：追跡していて一覧にあるキーは押下中のまま
 #[test]
-fn adr_0006_key_still_held_stays_tracked() {
+fn ov_r_7_key_still_held_stays_tracked() {
     let run = Run::started()
         .press(ARROW_RIGHT)
         .lose_input()
@@ -165,9 +165,9 @@ fn adr_0006_key_still_held_stays_tracked() {
     assert_eq!(run.deadline(), Some(run.now + 2000));
 }
 
-// ADR-0006 の 5、KEY-R-18：取りこぼしの間に押したキーは、離すまで使わない
+// OV-R-7, KEY-R-18（ADR-0006 の 5）：取りこぼしの間に押したキーは、離すまで使わない
 #[test]
-fn adr_0006_key_pressed_while_lost_is_suppressed() {
+fn ov_r_7_key_pressed_while_lost_is_suppressed() {
     let run = Run::started()
         .lose_input()
         .snapshot([ch('A')])
@@ -177,18 +177,18 @@ fn adr_0006_key_pressed_while_lost_is_suppressed() {
     assert_eq!(run.texts(), strs(&["a"]));
 }
 
-// ADR-0006 の 5、KEY-R-12、KEY-INV-9：取りこぼしの間に離した修飾キーは、単独の項目を離し、F2 にも渡さない
+// OV-R-7, KEY-R-12, KEY-INV-9（ADR-0006 の 5）：取りこぼしの間に離した修飾キーは、単独の項目を離し、F2 にも渡さない
 #[test]
-fn adr_0006_modifier_released_while_lost_is_released() {
+fn ov_r_7_modifier_released_while_lost_is_released() {
     let run = Run::started().press(CTRL).lose_input().snapshot([]);
     assert_eq!(run.deadline(), Some(run.now + 2000), "「Ctrl」が数え始める");
     let run = run.click(MouseButton::Left);
     assert_eq!(run.texts(), strs(&["Ctrl", "左クリック"]));
 }
 
-// ADR-0006 の 5、MOU-R-4：取りこぼしの間に離したボタンは離したとみなし、押し続けているボタンは押下中のまま
+// OV-R-7, MOU-R-4（ADR-0006 の 5）：取りこぼしの間に離したボタンは離したとみなし、押し続けているボタンは押下中のまま
 #[test]
-fn adr_0006_buttons_follow_snapshot() {
+fn ov_r_7_buttons_follow_snapshot() {
     let released = Run::started()
         .mouse_down(MouseButton::Left)
         .lose_input()

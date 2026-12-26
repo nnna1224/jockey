@@ -549,10 +549,17 @@ impl KeyState {
                 }
             }
         }
-        if let Leftover::Waiting { since, .. } = &mut self.leftover {
-            *since = now; // 暫定、Q-KEY-6
-        }
-        target.map(|target| KeyAction::Merge(self.merged(target, Part::Modifier(modifier))))
+        let Some(target) = target else {
+            if let Leftover::Waiting { since, .. } = &mut self.leftover {
+                *since = now; // 暫定、Q-KEY-6
+            }
+            return None;
+        };
+        // 足した修飾キーは残ったキーで、まとめた項目に含まれて見えるので、残ったキーの項目は出さない（KEY-R-22）
+        self.leftover = Leftover::NoWait;
+        Some(KeyAction::Merge(
+            self.merged(target, Part::Modifier(modifier)),
+        ))
     }
 
     fn press_main(
@@ -714,8 +721,9 @@ impl KeyState {
 mod tests {
     use super::*;
 
+    // KEY-R-2（暫定、Q-KEY-11）：文字が決まらない文字キーはキー名で表す
     #[test]
-    fn q_key_11_character_key_without_char_uses_key_name() {
+    fn key_r_2_q_key_11_character_key_without_char_uses_key_name() {
         let key = MainKey::character('^');
         let shift = ModifierSet::EMPTY.with(Modifier::Shift);
         assert_eq!(
@@ -740,8 +748,9 @@ mod tests {
         );
     }
 
+    // KEY-R-1：ファンクションキーは F1〜F24 のキー名で表す
     #[test]
-    fn function_keys_are_f1_to_f24() {
+    fn key_r_1_function_keys_are_f1_to_f24() {
         assert_eq!(FunctionKey::new(0), None);
         assert_eq!(FunctionKey::new(25), None);
         let f24 = MainKey::Function(FunctionKey::new(24).unwrap());

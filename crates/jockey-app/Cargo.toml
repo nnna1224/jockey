@@ -6,5 +6,9 @@ edition.workspace = true
 [dependencies]
 jockey-domain = { path = "../jockey-domain" }
 
+[dev-dependencies]
+# TST-PBT：不変条件を任意の入力列で確かめる（tests/properties.rs）
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

@@ -246,7 +246,7 @@ fn anchor_name(anchor: Anchor) -> &'static str {
     }
 }
 
-// APR-SC-26（APR-R-17）：縦・右下 → 2 つ目が下（隅の側）。幅の違う項目は隅の側（右）に揃う
+// APR-SC-26, APR-R-32, APR-INV-13（APR-R-17）：縦・右下 → 2 つ目が下（隅の側）。幅の違う項目は隅の側（右）に揃う
 #[test]
 fn apr_sc_26_newer_item_is_below_and_aligned_to_anchor_side() {
     let run = Run::started().fill(2);
@@ -422,6 +422,89 @@ fn apr_inv_6_no_edit_without_settings_window() {
     assert_eq!(effective(run), Settings::default());
 }
 
+// ---- S-APR-5 の R1 の固定値（表示時間 2.0 秒・フェード 0.3 秒。OV-R-4） ----
+
+// APR-SC-24（APR-R-16）：フェード中の A は不透明に戻らずそのまま消え、もう一度押した A は新しい項目として離した時点から数える
+#[test]
+fn apr_sc_24_repress_during_fade_adds_new_item() {
+    let run = Run::started().tap_char(ch('A'), 'a').wait(2150);
+    assert_eq!(run.opacities(), [0.5]);
+    let run = run.tap_char(ch('A'), 'a');
+    let released = run.now;
+    assert_eq!(run.texts(), strs(&["a", "a"]));
+    assert!(run.opacities()[0] < 0.5, "フェード中の項目は戻らない");
+    let run = run.wait(200);
+    assert_eq!(run.texts(), strs(&["a"]), "古い項目はそのまま消える");
+    let rest = released + 2150 - run.now;
+    let run = run.wait(rest);
+    assert_eq!(
+        run.opacities(),
+        [0.5],
+        "新しい項目は離した時点から 2.0 秒後に薄くなり始める"
+    );
+}
+
+// APR-SC-41（APR-R-16、OV-R-2）：押下中の項目もフェード中の項目も、表示停止に入るとすぐ消える
+#[test]
+fn apr_sc_41_stop_removes_held_and_fading_items() {
+    let run = Run::started()
+        .tap_char(ch('A'), 'a')
+        .wait(2150)
+        .press(ARROW_RIGHT);
+    let opacities = run.opacities();
+    assert!(opacities[0] < 1.0 && opacities[1] == 1.0, "{opacities:?}");
+    let run = run.toggle_pause();
+    assert!(run.texts().is_empty());
+}
+
+// ---- S-APR-7 終了をまたいで残る値 ----
+
+// APR-SC-42、APR-SC-43（APR-R-27、APR-INV-6、APR-R-20）：終了して起動し直すと、書けたファイルの値で表示する。
+// 書けなかったときは前のファイルの値に戻る（終了の確認は Shell の担当で、実機で確かめる）
+#[test]
+fn apr_sc_42_43_restart_shows_what_was_saved() {
+    let saved_24 = "[appearance]\r\ntext_size = 24\r\n";
+    let edited = settings(MonitorRef::Primary, Anchor::BottomRight, 48);
+    let saved = Run::launched_with(Some(saved_24))
+        .snapshot([])
+        .open_settings()
+        .edit_settings(edited.clone());
+    let file = saved.written().unwrap().to_owned();
+    assert_eq!(effective(Run::launched_with(Some(&file))), edited);
+    let unsaved = Run::launched_with(Some(saved_24))
+        .snapshot([])
+        .open_settings()
+        .edit_settings_unsaved(edited);
+    assert!(
+        unsaved
+            .effects
+            .contains(&Effect::Notify(Notice::SaveFailed))
+    );
+    assert_eq!(
+        effective(Run::launched_with(Some(saved_24)))
+            .appearance
+            .text_size
+            .pt(),
+        24
+    );
+}
+
+// APR-SC-84（APR-R-19、APR-R-20）：閉じるときに確定した値は表示に効き、書けなかったことは閉じた後でも知らせる
+// （確定していない欄の値を閉じる前に渡すのと、閉じた後の知らせをメッセージボックスで出すのは Shell の担当）
+#[test]
+fn apr_sc_84_save_failure_after_close_is_notified() {
+    let edited = settings(MonitorRef::Primary, Anchor::BottomRight, 40);
+    let run = Run::started().open_settings().send(jockey_app::Event::Ui(
+        jockey_app::UiCommand::EditSettings(edited.clone()),
+    ));
+    assert!(run.written().is_some());
+    let run = run.close_settings();
+    assert_eq!(run.effects, [Effect::CloseSettings]);
+    let run = run.send(jockey_app::Event::SaveDone(Err(jockey_app::SaveFailed)));
+    assert_eq!(run.effects, [Effect::Notify(Notice::SaveFailed)]);
+    assert_eq!(effective(run), edited);
+}
+
 // ---- S-APR-9 保存と復元 ----
 
 // APR-SC-33（APR-R-22）：設定ファイルがなければ既定値（主モニタ・右下・24 pt）で、何も書かない
@@ -484,7 +567,7 @@ fn apr_sc_35_out_of_range_item_alone_falls_back() {
     );
 }
 
-// APR-R-24：型違いの値は項目ごとに既定値
+// APR-R-24, APR-INV-2：型違いの値は項目ごとに既定値
 #[test]
 fn apr_r_24_wrong_type_values_fall_back_per_item() {
     let loaded = load("[appearance]\nmonitor =\nanchor = middle\ntext_size = big\n");
@@ -524,16 +607,16 @@ fn apr_sc_37_unknown_items_are_ignored() {
     assert!(loaded.warnings.is_empty());
 }
 
-// ADR-0008：BOM・CRLF と LF・注釈・前後の空白を読み、同じ項目は後の値を使う。節の外の項目は知らない項目
+// APR-R-22, APR-R-24（ADR-0008）：BOM・CRLF と LF・注釈・前後の空白を読み、同じ項目は後の値を使う。節の外の項目は知らない項目
 #[test]
-fn adr_0008_document_syntax() {
+fn apr_r_22_document_syntax() {
     let file = "\u{feff}text_size = 10\r\n; 注釈\r\n  # 注釈\r\n\r\n [ appearance ] \r\n  text_size=30  \ntext_size = 40\r\n";
     let loaded = load(file);
     assert_eq!(loaded.settings.appearance.text_size.pt(), 40);
     assert!(loaded.warnings.is_empty());
 }
 
-// ADR-0008：書くのは CRLF の 3 項目だけ（APR-SC-38、APR-R-26、APR-INV-7：入力内容や見本は書かない）
+// APR-SC-38（APR-R-26、APR-INV-7。ADR-0008）：書くのは CRLF の 3 項目だけで、入力内容や見本は書かない
 #[test]
 fn apr_sc_38_written_document_contains_only_settings() {
     let run = Run::started()
@@ -546,9 +629,9 @@ fn apr_sc_38_written_document_contains_only_settings() {
     );
 }
 
-// ADR-0008：書いた文書を読むと同じ値になる（すべての隅・文字サイズ・表示先）
+// APR-R-22（ADR-0008）：書いた文書を読むと同じ値になる（すべての隅・文字サイズ・表示先）。次回の起動で同じ値に戻る
 #[test]
-fn adr_0008_round_trip() {
+fn apr_r_22_written_document_reads_back_same() {
     let monitors = [
         MonitorRef::Primary,
         external(),
@@ -586,9 +669,9 @@ fn adr_0008_round_trip() {
     }
 }
 
-// ADR-0008：設定ファイルの 1 行として読み戻せないモニタの識別子は作れない
+// APR-R-22（ADR-0008）：設定ファイルの 1 行として読み戻せないモニタの識別子は作れない
 #[test]
-fn adr_0008_monitor_id_must_survive_a_line() {
+fn apr_r_22_monitor_id_must_survive_a_line() {
     for id in ["", " a", "a ", "a\nb", "a\rb", "a\tb"] {
         assert_eq!(MonitorId::new(id), None, "{id:?}");
     }

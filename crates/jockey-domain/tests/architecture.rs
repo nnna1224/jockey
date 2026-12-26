@@ -44,7 +44,7 @@ fn arc_vs_domain_modules_depend_only_on_allowed_modules() {
 }
 
 #[test]
-fn every_domain_module_is_checked() {
+fn arc_vs_every_domain_module_is_checked() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut modules: Vec<String> = fs::read_dir(src)
         .unwrap()

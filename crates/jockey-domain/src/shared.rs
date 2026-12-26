@@ -248,8 +248,9 @@ mod tests {
         assert_eq!(seconds(0, Some(300), 9000), None);
     }
 
+    // OV-R-5：秒数が次に変わる時刻は、しきい値、その後は 0.1 秒ごと
     #[test]
-    fn next_hold_change_is_threshold_then_each_tenth() {
+    fn ov_r_5_next_hold_change_is_threshold_then_each_tenth() {
         let next = |now| next_hold_change(Millis(1000), Millis(now), THRESHOLD).0;
         assert_eq!(next(1000), 2000);
         assert_eq!(next(1999), 2000);

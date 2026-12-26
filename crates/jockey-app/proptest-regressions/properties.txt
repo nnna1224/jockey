@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b83c3d416c946066e2555253c90ec33e5e68a648df10612f76e908e1e7e33046 # shrinks to primary = Monitor { id: MonitorId("1"), work_area: Rect { x: 0, y: 0, size: Size { width: 1208, height: 3135 } }, dpi: 96 }, other = Monitor { id: MonitorId("2"), work_area: Rect { x: 0, y: 0, size: Size { width: 0, height: 0 } }, dpi: 96 }, target = "primary", anchor = TopLeft, size = 8, sizes = [Size { width: 1201, height: 0 }, Size { width: 0, height: 0 }]
+cc 9802af4c73e39f17dbf54acfabc3ce9f4e5036e49cbb160725b40d5998d4fc07 # shrinks to ops = [Op { delta: 0, tick_first: false, peek: 0, step: Down(Modifier(Shift, Right)) }, Op { delta: 0, tick_first: false, peek: 0, step: Snapshot { back: 0 } }, Op { delta: 0, tick_first: false, peek: 0, step: Down(Main(Character(KeyCap('A')))) }, Op { delta: 0, tick_first: false, peek: 0, step: Down(Modifier(Ctrl, Left)) }, Op { delta: 1000, tick_first: false, peek: 0, step: Down(Modifier(Ctrl, Left)) }, Op { delta: 0, tick_first: false, peek: 0, step: Down(Modifier(Shift, Right)) }, Op { delta: 0, tick_first: false, peek: 0, step: Up(Main(Character(KeyCap('B')))) }, Op { delta: 0, tick_first: false, peek: 0, step: Down(Modifier(Shift, Left)) }, Op { delta: 1000, tick_first: false, peek: 0, step: Down(Modifier(Ctrl, Left)) }, Op { delta: 0, tick_first: false, peek: 0, step: Up(Modifier(Shift, Left)) }]

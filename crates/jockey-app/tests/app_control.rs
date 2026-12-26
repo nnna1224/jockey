@@ -13,7 +13,7 @@ fn app_r_2_starts_showing() {
     assert!(!Run::launched().is_paused());
 }
 
-// APP-R-5, APP-R-6, OV-R-2：トレイメニューから一時停止すると表示停止に入り、表示されていた内容がすぐ消える
+// APP-R-5, APP-R-6, OV-R-2, APP-INV-3：トレイメニューから一時停止すると表示停止に入り、表示されていた内容がすぐ消える
 #[test]
 fn app_r_6_pause_from_tray_enters_stop() {
     let run = Run::started().tap_char(ch('A'), 'a');
@@ -59,7 +59,7 @@ fn app_r_5_pause_from_settings_window() {
     assert!(run.texts().is_empty());
 }
 
-// APP-R-5：設定ウィンドウで今と同じ状態を指定しても変わらない（再開に入れ替わらない）
+// APP-R-5, APP-INV-11：設定ウィンドウで今と同じ状態を指定しても変わらない（再開に入れ替わらない）
 #[test]
 fn app_r_5_setting_the_current_state_changes_nothing() {
     let run = Run::started()
@@ -83,7 +83,7 @@ fn app_inv_6_paused_state_is_not_drawn_in_overlay() {
     assert_eq!(run.deadline(), None, "一時停止中は描き直さない（NFR-2）");
 }
 
-// APP-R-4、APP-R-9：二重起動の知らせ（またはトレイの「設定」）で設定ウィンドウを開く。表示状態は変えない
+// APP-R-4、APP-R-9、APP-R-15：二重起動の知らせ（またはトレイの「設定」）で設定ウィンドウを開く。表示状態は変えない
 #[test]
 fn app_r_4_second_instance_opens_settings_window() {
     let run = Run::started().open_settings();
@@ -115,4 +115,24 @@ fn app_r_10_closing_settings_keeps_display_state() {
     assert!(run.is_paused());
     let run = run.close_settings();
     assert!(run.effects.is_empty(), "開いていなければ何もしない");
+}
+
+// APP-INV-15, APP-R-2：一時停止の状態は設定ファイルに書かず、書いたファイルで起動し直しても表示中で始まる
+#[test]
+fn app_inv_15_paused_state_is_not_saved() {
+    let mut edited = Settings::default();
+    edited.appearance.anchor = jockey_app::Anchor::TopLeft;
+    let paused = Run::started()
+        .toggle_pause()
+        .open_settings()
+        .edit_settings(edited.clone());
+    assert!(paused.is_paused());
+    let showing = Run::started().open_settings().edit_settings(edited);
+    let written = paused.written().unwrap();
+    assert_eq!(
+        Some(written),
+        showing.written(),
+        "一時停止中でも表示中でも同じ文書"
+    );
+    assert!(!Run::launched_with(Some(written)).is_paused());
 }
