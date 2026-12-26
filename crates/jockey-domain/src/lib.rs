@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+pub mod control;
 pub mod display;
 pub mod key;
 pub mod mouse;

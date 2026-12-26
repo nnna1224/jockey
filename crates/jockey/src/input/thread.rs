@@ -2,8 +2,8 @@
 
 use std::sync::mpsc::Sender;
 
-use jockey_app::{Event, Key, KeyEvent, MainKey, Modifier, PressedKeys};
-use windows::Win32::Foundation::HWND;
+use jockey_app::{Event, Key, KeyEvent, MainKey, Modifier, Point, PressedButtons, PressedKeys};
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_CHAR, MapVirtualKeyExW,
     ToUnicodeEx,
@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Result, w};
 
 use super::keys::classify;
-use super::mouse::Wheel;
+use super::mouse::{BUTTON_KEYS, Wheel, primary};
 use super::{Outbox, WM_APP_SNAPSHOT, Window};
 use crate::{clock, window};
 
@@ -89,11 +89,18 @@ fn receive(hwnd: HWND, mut outbox: Outbox) {
         match message.message {
             WM_INPUT => {
                 let at = clock::from_message_time(message.time);
-                for event in translator.translate(HRAWINPUT(message.lParam.0 as *mut _)) {
+                let handle = HRAWINPUT(message.lParam.0 as *mut _);
+                for event in translator.translate(handle, message.pt) {
                     outbox.push(event, at);
                 }
             }
-            WM_APP_SNAPSHOT => outbox.push(Event::Pressed(pressed_keys()), clock::now()),
+            WM_APP_SNAPSHOT => {
+                let pressed = Event::Pressed {
+                    keys: pressed_keys(),
+                    buttons: pressed_buttons(),
+                };
+                outbox.push(pressed, clock::now());
+            }
             WM_CLOSE if message.hwnd == hwnd => {
                 let _ = register(hwnd, RIDEV_REMOVE);
                 return;
@@ -114,7 +121,8 @@ struct Translator {
 }
 
 impl Translator {
-    fn translate(&mut self, handle: HRAWINPUT) -> Vec<Event> {
+    /// `cursor` はメッセージが作られたときのカーソルの位置（押した位置。MOU-R-16）。
+    fn translate(&mut self, handle: HRAWINPUT, cursor: POINT) -> Vec<Event> {
         let Some(raw) = read(handle) else {
             return Vec::new();
         };
@@ -129,10 +137,14 @@ impl Translator {
                 if buttons.usButtonFlags == 0 {
                     return Vec::new(); // 移動だけ（MOU-INV-7）
                 }
-                // SAFETY: 引数だけのシステム設定の読み取り（OV-R-12）。
-                let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+                let position = Point::new(cursor.x, cursor.y);
                 self.wheel
-                    .inputs(buttons.usButtonFlags, buttons.usButtonData, swapped)
+                    .inputs(
+                        buttons.usButtonFlags,
+                        buttons.usButtonData,
+                        swapped(),
+                        position,
+                    )
                     .into_iter()
                     .map(Event::Mouse)
                     .collect()
@@ -230,4 +242,21 @@ fn pressed_keys() -> PressedKeys {
         .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
         .filter_map(|vk| classify(vk, 0, 0, |vk| cap_of(vk, layout)))
         .collect()
+}
+
+/// OS 上でいま押されているボタン（OV-R-7、MOU-R-13）。`GetAsyncKeyState` は物理ボタンを読むので、入れ替えを直す。
+fn pressed_buttons() -> PressedButtons {
+    let swapped = swapped();
+    BUTTON_KEYS
+        .iter()
+        // SAFETY: 引数だけの読み取り。最上位ビットが押下中。
+        .filter(|&&(vk, _)| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+        .map(|&(_, button)| primary(button, swapped))
+        .collect()
+}
+
+/// 主・副ボタンを入れ替えているか（OV-R-12）。
+fn swapped() -> bool {
+    // SAFETY: 引数だけのシステム設定の読み取り。
+    unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
 }

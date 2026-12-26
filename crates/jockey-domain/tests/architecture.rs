@@ -8,11 +8,12 @@ use std::fs;
 use std::path::Path;
 
 /// モジュールと、そのモジュールが `crate::` で参照してよいモジュール。
-const ALLOWED: [(&str, &[&str]); 4] = [
+const ALLOWED: [(&str, &[&str]); 5] = [
     ("shared", &[]),
     ("display", &["shared"]),
     ("key", &["shared"]),
     ("mouse", &["shared"]),
+    ("control", &["shared"]),
 ];
 
 fn crate_refs(source: &str) -> Vec<String> {

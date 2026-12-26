@@ -37,7 +37,7 @@ fn arc_hc_engine_uses_only_flows_frame_event_and_shared() {
 
 #[test]
 fn arc_hc_flows_do_not_call_each_other() {
-    let flows = ["key_flow", "mouse_flow", "stop_flow"];
+    let flows = ["control_flow", "key_flow", "mouse_flow", "stop_flow"];
     for flow in flows {
         let source = source(&format!("flows/{flow}.rs"));
         for other in flows.iter().filter(|other| **other != flow) {

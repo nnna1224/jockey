@@ -1,4 +1,4 @@
-//! F1 キー入力の表示のシナリオ（key-display.md。反復 1 の範囲）。
+//! F1 キー入力の表示のシナリオ（key-display.md）。
 //! Background：表示停止していない（起動して押下の一覧が届いた後）。Caps Lock はオフ（入力される文字で表す）。
 
 mod common;
@@ -248,7 +248,7 @@ fn key_r_10_key_after_mouse_is_new_combo() {
     assert_eq!(run.texts(), strs(&["Ctrl + 左クリック", "Ctrl + C"]));
 }
 
-// KEY-R-11, KEY-INV-5：オートリピートの押下は項目を増やさない（反復 1 は秒数を添えない）
+// KEY-R-11, KEY-INV-5：オートリピートの押下は項目を増やさない
 #[test]
 fn key_inv_5_auto_repeat_adds_nothing() {
     let run = Run::started()
@@ -258,6 +258,92 @@ fn key_inv_5_auto_repeat_adds_nothing() {
     assert_eq!(run.texts(), strs(&["→"]));
     let run = Run::started().press(CTRL).press(CTRL).wait(1000);
     assert_eq!(run.texts(), strs(&["Ctrl"]));
+}
+
+// 長押しのしきい値は暫定 0.5 秒、秒数の表記は暫定「1.2秒」（Q-6）。`wait(ms)` は押してからの経過をちょうど ms 進める。
+
+// KEY-R-11：長押しで項目は増えず押している秒数が数え上がる
+#[test]
+fn key_r_11_hold_counts_up_seconds_in_one_item() {
+    let run = Run::started()
+        .press(ARROW_RIGHT)
+        .wait(299)
+        .press(ARROW_RIGHT)
+        .wait(900);
+    assert_eq!(run.texts(), strs(&["→ 1.2秒"]));
+    assert_eq!(run.opacities(), [1.0], "押している間は消え始めない");
+    let run = run.wait(500);
+    assert_eq!(run.texts(), strs(&["→ 1.7秒"]));
+}
+
+// KEY-R-11, KEY-R-12：離すと秒数はその時点で止まり、離した時点から表示時間を数える
+#[test]
+fn key_r_11_release_freezes_seconds_and_starts_display_time() {
+    let run = Run::started().press(ARROW_RIGHT).wait(1199).up(ARROW_RIGHT);
+    let released = run.now;
+    assert_eq!(run.texts(), strs(&["→ 1.2秒"]));
+    assert_eq!(run.deadline(), Some(released + 2000));
+    let run = run.wait(2200);
+    assert_eq!(run.texts(), strs(&["→ 1.2秒"]), "消えるまで変わらない");
+}
+
+// KEY-R-11（境界）：しきい値が経つ前に離せば秒数を添えない
+#[test]
+fn key_r_11_release_before_threshold_adds_no_seconds() {
+    let run = Run::started().press(ARROW_RIGHT).wait(299).up(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["→"]));
+    assert_eq!(run.wait(1000).texts(), strs(&["→"]));
+}
+
+// KEY-R-11（境界）：しきい値ちょうどで秒数を添え始める
+#[test]
+fn key_r_11_seconds_start_exactly_at_threshold() {
+    let run = Run::started().press(ARROW_RIGHT).wait(499);
+    assert_eq!(run.texts(), strs(&["→"]));
+    assert_eq!(run.wait(1).texts(), strs(&["→ 0.5秒"]));
+}
+
+// KEY-R-11（例外）：しきい値の前にオートリピートが届いても秒数は添えない
+#[test]
+fn key_r_11_auto_repeat_before_threshold_adds_no_seconds() {
+    let run = Run::started()
+        .press(ARROW_RIGHT)
+        .wait(200)
+        .press(ARROW_RIGHT)
+        .wait(150)
+        .press(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["→"]));
+}
+
+// KEY-R-11（境界）：修飾キー単独の項目を置き換えた組み合わせは通常キーを押した時刻から数える
+#[test]
+fn key_r_11_combo_counts_from_main_key_press() {
+    let run = Run::started()
+        .press(CTRL)
+        .wait(999)
+        .type_down(ch('Z'), '\u{1a}')
+        .wait(600);
+    assert_eq!(run.texts(), strs(&["Ctrl + Z 0.6秒"]));
+}
+
+// KEY-R-11（例外。暫定、Q-KEY-13）：修飾キー単独の項目には秒数を添えない
+#[test]
+fn key_r_11_modifier_only_item_has_no_seconds() {
+    let run = Run::started().press(CTRL).wait(500).press(CTRL).wait(500);
+    assert_eq!(run.texts(), strs(&["Ctrl"]));
+    assert_eq!(run.deadline(), None, "秒数のために描き直さない");
+}
+
+// KEY-R-11、構成 7 節：押下中は、しきい値と、その後の 0.1 秒ごとに描き直しの期限を持つ
+#[test]
+fn key_r_11_held_item_schedules_redraw_each_tenth() {
+    let run = Run::started().press(ARROW_RIGHT);
+    let pressed = run.now;
+    assert_eq!(run.deadline(), Some(pressed + 500));
+    let run = run.wait(500);
+    assert_eq!(run.deadline(), Some(pressed + 600));
+    let run = run.wait(50);
+    assert_eq!(run.deadline(), Some(pressed + 600));
 }
 
 // KEY-R-12：離してから表示時間が経つと消え始め、フェードアウトが終わると消える
@@ -327,7 +413,7 @@ fn key_r_13_pushed_out_held_item_never_returns() {
     assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "b"]));
 }
 
-// KEY-R-20：R1 では 1 項目 1 行で縦に並ぶ（Frame は古い順に 1 項目ずつ持つ。反復 1 は秒数を添えない）
+// KEY-R-20：R1 では 1 項目 1 行で縦に並ぶ（Frame は古い順に 1 項目ずつ持つ）
 #[test]
 fn key_r_20_items_are_listed_oldest_first() {
     let run = Run::started()
@@ -335,8 +421,10 @@ fn key_r_20_items_are_listed_oldest_first() {
         .press(CTRL)
         .tap_char(ch('C'), 'c')
         .up(CTRL)
-        .tap(ARROW_RIGHT);
-    assert_eq!(run.texts(), strs(&["a", "Ctrl + C", "→"]));
+        .press(ARROW_RIGHT)
+        .wait(1200)
+        .up(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["a", "Ctrl + C", "→ 1.2秒"]));
 }
 
 // KEY-R-14：日本語キーボード固有キーを表示する
@@ -381,4 +469,65 @@ fn key_inv_9_modifier_held_before_launch_is_not_combined() {
         .click(jockey_app::MouseButton::Left)
         .up(CTRL);
     assert_eq!(run.texts(), strs(&["左クリック"]));
+}
+
+// KEY-R-15：表示停止に入るとすべての項目が消える
+#[test]
+fn key_r_15_entering_stop_removes_all_items() {
+    let run = Run::started().tap_char(ch('A'), 'a').press(ARROW_RIGHT);
+    assert_eq!(run.texts(), strs(&["a", "→"]));
+    let run = run.toggle_pause();
+    assert!(run.texts().is_empty());
+    assert_eq!(run.deadline(), None);
+}
+
+// KEY-R-15（例外）：表示停止中は表示しない
+#[test]
+fn key_r_15_nothing_is_shown_while_stopped() {
+    let run = Run::started().toggle_pause().tap_char(ch('A'), 'a');
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-15, KEY-R-18（境界）：表示停止をまたいで押していた修飾キーは表示しない
+#[test]
+fn key_r_18_modifier_held_across_stop_is_not_shown() {
+    let run = Run::started()
+        .press(CTRL)
+        .toggle_pause()
+        .toggle_pause()
+        .snapshot([CTRL])
+        .up(CTRL);
+    assert!(run.texts().is_empty());
+    let run = run.click(jockey_app::MouseButton::Left);
+    assert_eq!(
+        run.texts(),
+        strs(&["左クリック"]),
+        "F2 が読む押下中の修飾キーは空"
+    );
+}
+
+// KEY-R-15, KEY-R-18（境界）：表示停止中に押し、解除後に離したキーは表示しない
+#[test]
+fn key_r_18_key_pressed_while_stopped_is_not_shown() {
+    let run = Run::started()
+        .toggle_pause()
+        .type_down(ch('A'), 'a')
+        .toggle_pause()
+        .snapshot([ch('A')])
+        .up(ch('A'));
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-15, KEY-R-18（境界。OV-R-7）：表示停止をまたいで押し続けたキーのオートリピートは表示しない
+#[test]
+fn key_r_18_auto_repeat_across_stop_is_not_shown() {
+    let run = Run::started()
+        .type_down(ch('A'), 'a')
+        .toggle_pause()
+        .toggle_pause()
+        .type_down(ch('A'), 'a')
+        .snapshot([ch('A')])
+        .type_down(ch('A'), 'a')
+        .type_down(ch('A'), 'a');
+    assert!(run.texts().is_empty());
 }

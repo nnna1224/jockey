@@ -2,8 +2,8 @@
 #![allow(dead_code, unreachable_pub)]
 
 use jockey_app::{
-    Effect, Engine, Event, Key, KeyEvent, MainKey, Millis, Modifier, MouseButton, MouseInput,
-    NamedKey, PressedKeys, Side, WheelDirection,
+    DoubleClickSpec, Effect, Engine, Event, Key, KeyEvent, MainKey, Millis, Modifier, MouseButton,
+    MouseInput, NamedKey, Point, PressedButtons, Side, Span, SystemInfo, UiCommand, WheelDirection,
 };
 
 pub const CTRL: Key = Key::Modifier(Modifier::Ctrl, Side::Left);
@@ -46,8 +46,46 @@ impl Run {
         Self::launched().snapshot([])
     }
 
+    /// 押されているキーの一覧が届く（ボタンは押されていない）。
     pub fn snapshot(self, keys: impl IntoIterator<Item = Key>) -> Self {
-        self.send(Event::Pressed(keys.into_iter().collect::<PressedKeys>()))
+        self.snapshot_with(keys, [])
+    }
+
+    /// 押されているキーとボタンの一覧が届く。
+    pub fn snapshot_with(
+        self,
+        keys: impl IntoIterator<Item = Key>,
+        buttons: impl IntoIterator<Item = MouseButton>,
+    ) -> Self {
+        self.send(Event::Pressed {
+            keys: keys.into_iter().collect(),
+            buttons: buttons.into_iter().collect::<PressedButtons>(),
+        })
+    }
+
+    /// トレイメニューで「一時停止」を選ぶ。
+    pub fn toggle_pause(self) -> Self {
+        self.send(Event::Ui(UiCommand::TogglePause))
+    }
+
+    /// 一時停止を解除し、何も押していない一覧が届く。
+    pub fn resume(self) -> Self {
+        self.toggle_pause().snapshot([])
+    }
+
+    /// 入力の取りこぼしを知らせる。
+    pub fn lose_input(self) -> Self {
+        self.send(Event::InputLost)
+    }
+
+    /// ダブルクリックの判定の値（間隔 ms、矩形の幅・高さ）を渡す。
+    pub fn double_click_spec(self, interval: u64, width: u32, height: u32) -> Self {
+        let double_click = DoubleClickSpec::new(Span::from_ms(interval), width, height);
+        self.send(Event::System(SystemInfo { double_click }))
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.engine.is_paused()
     }
 
     pub fn send(mut self, event: Event) -> Self {
@@ -85,8 +123,16 @@ impl Run {
         self.press(key).up(key)
     }
 
+    /// 画面の原点でボタンを押す。
     pub fn mouse_down(self, button: MouseButton) -> Self {
-        self.send(Event::Mouse(MouseInput::ButtonDown(button)))
+        self.mouse_down_at(button, 0, 0)
+    }
+
+    pub fn mouse_down_at(self, button: MouseButton, x: i32, y: i32) -> Self {
+        self.send(Event::Mouse(MouseInput::ButtonDown(
+            button,
+            Point::new(x, y),
+        )))
     }
 
     pub fn mouse_up(self, button: MouseButton) -> Self {

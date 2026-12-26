@@ -11,8 +11,10 @@ mod frame;
 mod item;
 
 pub use engine::Engine;
-pub use event::{Effect, Event};
+pub use event::{Effect, Event, SystemInfo, UiCommand};
 pub use frame::{Frame, ItemView};
 pub use jockey_domain::key::{FunctionKey, Key, KeyEvent, MainKey, NamedKey, PressedKeys, Side};
-pub use jockey_domain::mouse::{MouseButton, MouseInput, WheelDirection};
-pub use jockey_domain::shared::{Millis, Modifier};
+pub use jockey_domain::mouse::{
+    DoubleClickSpec, MouseButton, MouseInput, Point, PressedButtons, WheelDirection,
+};
+pub use jockey_domain::shared::{Millis, Modifier, Span};

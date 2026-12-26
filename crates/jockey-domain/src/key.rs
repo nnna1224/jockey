@@ -1,9 +1,11 @@
 //! F1 キー入力の表示：押下の認識と表記（key-display.md）。
 
 use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
-use crate::shared::{Modifier, ModifierSet, combo_label};
+use crate::shared::{HoldSeconds, Modifier, ModifierSet, combo_label};
 
 /// 左右の修飾キーを物理キーとして見分ける（KEY-R-19 の「左右どちらかを押していれば押されている」のため）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -194,14 +196,24 @@ impl KeyStroke {
     pub fn is_modifier_only(&self) -> bool {
         matches!(self.0, Stroke::ModifierOnly(_))
     }
+
+    /// 長押しの秒数を添える項目か。通常キーを含む項目だけ（KEY-INV-15。修飾キー単独は Q-KEY-13 の暫定で添えない）。
+    pub fn counts_hold(&self) -> bool {
+        !self.is_modifier_only()
+    }
 }
 
-/// 項目の表記（KEY-R-1, KEY-R-2, KEY-R-4, KEY-R-5, KEY-R-14, KEY-R-19, KEY-INV-4）。
-pub fn label(stroke: &KeyStroke) -> String {
-    match stroke.0 {
+/// 項目の表記。長押しの秒数は項目の後ろに添える（「→ 1.2秒」。KEY-R-1, KEY-R-2, KEY-R-4, KEY-R-5,
+/// KEY-R-11, KEY-R-14, KEY-R-19, KEY-INV-4）。秒数を添えるかは呼ぶ側が `KeyStroke::counts_hold` で決める。
+pub fn label(stroke: &KeyStroke, hold: Option<HoldSeconds>) -> String {
+    let base = match stroke.0 {
         Stroke::Char(ch, _) => ch.to_string(),
         Stroke::ModifierOnly(modifiers) => combo_label(modifiers, None),
         Stroke::Combo(modifiers, key) => combo_label(modifiers, Some(&key.name())),
+    };
+    match hold {
+        Some(hold) => format!("{base} {}", hold.text()),
+        None => base,
     }
 }
 
@@ -265,10 +277,35 @@ impl KeyState {
         }
     }
 
-    /// 一覧にあるキーを、離すまで使わないキーにする（KEY-R-18, OV-R-7）。
-    /// 追跡が空のとき（起動直後の取り直し待ち）に呼ぶ。
-    pub fn resync(&mut self, pressed: PressedKeys) {
-        self.suppressed = pressed.0;
+    /// 追跡を OS 上の押下の一覧に合わせる（OV-R-7、ADR-0006 の 5）。追跡していて一覧にないキーは
+    /// 離したとみなし、その離しの `KeyAction` を返す。一覧にあって追跡していないキーは、離すまで
+    /// 使わないキーにする（KEY-R-18、KEY-INV-6、KEY-INV-11）。追跡していて一覧にあるキーはそのまま。
+    pub fn resync(&mut self, pressed: &PressedKeys) -> Vec<KeyAction> {
+        let tracked: BTreeSet<Key> = self.tracked().collect();
+        self.suppressed = pressed.0.difference(&tracked).copied().collect();
+        // 追跡しているキーは使わないキーに入らない（`press` が入れない）ので、`release` は離しとして扱う
+        tracked
+            .difference(&pressed.0)
+            .filter_map(|&key| self.release(key))
+            .collect()
+    }
+
+    /// 表示停止に入ったとき、追跡をすべて捨てる（KEY-R-15、KEY-INV-11）。
+    pub fn stop(&mut self) {
+        *self = Self::default();
+    }
+
+    /// 押下を受け取って追跡しているキー（修飾キーと通常キー）。
+    fn tracked(&self) -> impl Iterator<Item = Key> + '_ {
+        let modifiers = match &self.tracker {
+            Tracker::Idle => None,
+            Tracker::ModOnly { held, .. } | Tracker::Combined { held } => Some(held),
+        };
+        modifiers
+            .into_iter()
+            .flatten()
+            .map(|&(modifier, side)| Key::Modifier(modifier, side))
+            .chain(self.held_keys.iter().map(|&key| Key::Main(key)))
     }
 
     fn press(&mut self, key: Key, ch: Option<char>) -> Option<KeyAction> {
@@ -368,15 +405,21 @@ mod tests {
     fn q_key_11_character_key_without_char_uses_key_name() {
         let key = MainKey::character('^');
         let shift = ModifierSet::EMPTY.with(Modifier::Shift);
-        assert_eq!(label(&KeyStroke::new(ModifierSet::EMPTY, key, None)), "^");
-        assert_eq!(label(&KeyStroke::new(shift, key, None)), "Shift + ^");
+        assert_eq!(
+            label(&KeyStroke::new(ModifierSet::EMPTY, key, None), None),
+            "^"
+        );
+        assert_eq!(label(&KeyStroke::new(shift, key, None), None), "Shift + ^");
     }
 
     #[test]
     fn key_r_2_letter_key_name_is_uppercase() {
         let ctrl = ModifierSet::EMPTY.with(Modifier::Ctrl);
         assert_eq!(
-            label(&KeyStroke::new(ctrl, MainKey::character('c'), Some('c'))),
+            label(
+                &KeyStroke::new(ctrl, MainKey::character('c'), Some('c')),
+                None
+            ),
             "Ctrl + C"
         );
     }
@@ -386,6 +429,9 @@ mod tests {
         assert_eq!(FunctionKey::new(0), None);
         assert_eq!(FunctionKey::new(25), None);
         let f24 = MainKey::Function(FunctionKey::new(24).unwrap());
-        assert_eq!(label(&KeyStroke::new(ModifierSet::EMPTY, f24, None)), "F24");
+        assert_eq!(
+            label(&KeyStroke::new(ModifierSet::EMPTY, f24, None), None),
+            "F24"
+        );
     }
 }

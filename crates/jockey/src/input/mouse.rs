@@ -1,6 +1,6 @@
 //! `RAWMOUSE` のボタンの通知とホイールの量を `MouseInput` に直す純粋な変換（ADR-0004 の 2・3・10）。
 
-use jockey_app::{MouseButton, MouseInput, WheelDirection};
+use jockey_app::{MouseButton, MouseInput, Point, WheelDirection};
 
 /// ホイールの 1 目盛り（WHEEL_DELTA）。
 const NOTCH: i32 = 120;
@@ -23,18 +23,37 @@ pub(super) struct Wheel {
     horizontal: i32,
 }
 
+/// `GetAsyncKeyState` で読むボタンの仮想キーと、物理ボタンの順のボタン。左右は入れ替え前。
+pub(super) const BUTTON_KEYS: [(u16, MouseButton); 5] = [
+    (0x01, MouseButton::Left),
+    (0x02, MouseButton::Right),
+    (0x04, MouseButton::Middle),
+    (0x05, MouseButton::X1),
+    (0x06, MouseButton::X2),
+];
+
+/// 物理ボタンを操作の意味のボタンに直す。`swapped` は主・副ボタンの入れ替え（OV-R-12）。
+pub(super) fn primary(button: MouseButton, swapped: bool) -> MouseButton {
+    match (swapped, button) {
+        (true, MouseButton::Left) => MouseButton::Right,
+        (true, MouseButton::Right) => MouseButton::Left,
+        _ => button,
+    }
+}
+
 impl Wheel {
-    /// 1 回の通知を入力の列にする。`swapped` は主・副ボタンの入れ替え（OV-R-12）。移動だけなら空。
-    pub(super) fn inputs(&mut self, flags: u16, data: u16, swapped: bool) -> Vec<MouseInput> {
-        let primary = |button| match (swapped, button) {
-            (true, MouseButton::Left) => MouseButton::Right,
-            (true, MouseButton::Right) => MouseButton::Left,
-            _ => button,
-        };
+    /// 1 回の通知を入力の列にする。`position` は押した位置（MOU-R-16）。移動だけなら空。
+    pub(super) fn inputs(
+        &mut self,
+        flags: u16,
+        data: u16,
+        swapped: bool,
+        position: Point,
+    ) -> Vec<MouseInput> {
         let buttons = BUTTONS.iter().flat_map(|&(down, up, button)| {
-            let button = primary(button);
+            let button = primary(button, swapped);
             [
-                (flags & down != 0).then_some(MouseInput::ButtonDown(button)),
+                (flags & down != 0).then_some(MouseInput::ButtonDown(button, position)),
                 (flags & up != 0).then_some(MouseInput::ButtonUp(button)),
             ]
             .into_iter()

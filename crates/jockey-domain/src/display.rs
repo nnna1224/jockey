@@ -35,6 +35,15 @@ struct Entry<T> {
     phase: Phase,
 }
 
+/// 見えている 1 項目。`released_at` は押下中なら `None`（長押しの秒数を止める時刻。KEY-R-11）。
+#[derive(Debug)]
+pub struct Visible<'a, T> {
+    pub item: &'a T,
+    /// 1.0〜0.0（OV-R-3, OV-R-4）。
+    pub opacity: f32,
+    pub released_at: Option<Millis>,
+}
+
 /// 表示列。項目数は常に上限以下（KEY-INV-1、MOU-INV-10）。
 #[derive(Debug)]
 pub struct DisplayList<T> {
@@ -102,6 +111,32 @@ impl<T> DisplayList<T> {
             .retain(|entry| !(entry.phase == Phase::Held && is_target(&entry.item)));
     }
 
+    /// `is_target` に当たる最も新しい項目の中身を置き換えて押下中に戻す。位置は変えない。
+    /// 当たる項目がなければ `item` を返す（MOU-R-16 のダブルクリックへの置き換え）。
+    pub fn rehold_newest(
+        &mut self,
+        is_target: impl Fn(&T) -> bool,
+        item: T,
+        now: Millis,
+    ) -> Option<T> {
+        self.prune(now);
+        match self
+            .entries
+            .iter_mut()
+            .rev()
+            .find(|entry| is_target(&entry.item))
+        {
+            Some(entry) => {
+                *entry = Entry {
+                    item,
+                    phase: Phase::Held,
+                };
+                None
+            }
+            None => Some(item),
+        }
+    }
+
     /// 消え終えた項目を取り除く。内容をメモリに残さない（KEY-R-17）。
     pub fn prune(&mut self, now: Millis) {
         let timing = self.timing;
@@ -109,12 +144,24 @@ impl<T> DisplayList<T> {
             .retain(|entry| opacity(timing, entry.phase, now) > 0.0);
     }
 
-    /// 見えている項目と不透明度（1.0〜0.0）を古い順に返す。
-    pub fn visible(&self, now: Millis) -> impl Iterator<Item = (&T, f32)> {
+    /// すべての項目を捨てる（OV-R-2）。
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// 見えている項目を古い順に返す。
+    pub fn visible(&self, now: Millis) -> impl Iterator<Item = Visible<'_, T>> {
         self.entries
             .iter()
-            .map(move |entry| (&entry.item, opacity(self.timing, entry.phase, now)))
-            .filter(|(_, opacity)| *opacity > 0.0)
+            .map(move |entry| Visible {
+                item: &entry.item,
+                opacity: opacity(self.timing, entry.phase, now),
+                released_at: match entry.phase {
+                    Phase::Held => None,
+                    Phase::Released(at) => Some(at),
+                },
+            })
+            .filter(|visible| visible.opacity > 0.0)
     }
 
     /// 次に見た目が変わる時刻。押下中の項目しかないか空なら `None`（NFR-2、構成 7 節）。
@@ -171,7 +218,7 @@ mod tests {
 
     fn shown(list: &DisplayList<char>, now: u64) -> alloc::vec::Vec<(char, f32)> {
         list.visible(at(now))
-            .map(|(item, opacity)| (*item, opacity))
+            .map(|visible| (*visible.item, visible.opacity))
             .collect()
     }
 
@@ -232,5 +279,31 @@ mod tests {
         assert_eq!(shown(&list, 0), [('a', 1.0), ('b', 1.0)]);
         list.remove_held(|_| true);
         assert_eq!(shown(&list, 0), [('a', 1.0)]);
+    }
+
+    #[test]
+    fn rehold_newest_replaces_in_place_and_holds_again() {
+        let mut list = list(5);
+        list.push_released('a', at(0));
+        list.push_released('a', at(0));
+        list.push_released('b', at(0));
+        assert_eq!(list.rehold_newest(|c| *c == 'a', 'A', at(2100)), None);
+        assert_eq!(shown(&list, 2150)[1..], [('A', 1.0), ('b', 0.5)]);
+        assert_eq!(list.rehold_newest(|c| *c == 'x', 'X', at(2150)), Some('X'));
+    }
+
+    #[test]
+    fn rehold_newest_ignores_items_already_gone() {
+        let mut list = list(5);
+        list.push_released('a', at(0));
+        assert_eq!(list.rehold_newest(|_| true, 'A', at(2300)), Some('A'));
+    }
+
+    #[test]
+    fn ov_r_2_clear_removes_everything() {
+        let mut list = list(5);
+        list.push_held('a', at(0));
+        list.clear();
+        assert_eq!(shown(&list, 0), []);
     }
 }
