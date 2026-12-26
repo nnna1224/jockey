@@ -707,6 +707,18 @@ fn key_r_22_leftover_modifier_becomes_new_item() {
     assert_eq!(run.wait(500).texts(), strs(&["Ctrl + S", "Ctrl 1.5秒"]));
 }
 
+// KEY-R-22, KEY-INV-20, OV-R-7：残ったキーの待ちの間に取りこぼしたら、一覧が届く前でも待ちをやめる
+#[test]
+fn key_r_22_key_inv_20_input_lost_cancels_leftover_wait() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('S'), 's')
+        .wait(300)
+        .lose_input();
+    let run = run.wait(1500);
+    assert_eq!(run.texts(), strs(&["Ctrl + S"]));
+}
+
 // KEY-R-22, KEY-INV-20（境界）：残った修飾キーをしきい値の前に離せば何も足さない
 #[test]
 fn key_r_22_leftover_released_before_threshold_adds_nothing() {

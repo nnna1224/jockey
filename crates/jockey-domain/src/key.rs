@@ -429,6 +429,11 @@ impl KeyState {
         }
     }
 
+    /// 取りこぼした（ADR-0006 の 5）。一覧が届くまでの押し続けは分からないので、残ったキーの待ちをやめる（KEY-INV-20）。
+    pub fn lose_input(&mut self) {
+        self.leftover = Leftover::NoWait;
+    }
+
     /// 追跡を OS 上の押下の一覧に合わせる（OV-R-7、ADR-0006 の 5）。追跡していて一覧にないキーは
     /// 離したとみなし、その離しの `KeyAction` を返す。一覧にあって追跡していないキーは、離すまで
     /// 使わないキーにする（KEY-R-18、KEY-INV-6、KEY-INV-11）。追跡していて一覧にあるキーはそのまま。

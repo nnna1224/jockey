@@ -47,6 +47,7 @@ pub(crate) fn accept_snapshot(state: &mut State, made_at: Millis) -> bool {
 pub(crate) fn lose_input(state: &mut State, now: Millis) -> Option<Effect> {
     (!state.stop.is_stopped()).then(|| {
         state.mouse.forget_click();
+        state.keys.lose_input();
         restart_resync(state, now)
     })
 }
