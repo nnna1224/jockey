@@ -111,4 +111,9 @@ for needle in 'PerMonitorV2' 'level="asInvoker"' 'processorArchitecture="amd64"'
 done
 if grep -q "^Magic.*PE32+" <<<"$imports"; then pass "QAS-5-1 exe は x64（PE32+）"; else fail "QAS-5-1 exe は x64（PE32+）"; fi
 
+# NFR-3：配る exe にビルドした人のホームやリポジトリの絶対パスを残さない（flake の --remap-path-prefix と strip）
+for needle in "$HOME" "$PWD"; do
+  if grep -q -a -F "$needle" "$exe"; then fail "QAS-3-1 exe にビルドした場所のパスがない：$needle"; else pass "QAS-3-1 exe にビルドした場所のパスがない"; fi
+done
+
 exit "$failed"

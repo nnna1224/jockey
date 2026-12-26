@@ -18,3 +18,5 @@ dbg_macro = "deny"
 [profile.release]
 lto = true
 codegen-units = 1
+# 配る exe に記号表（ビルドしたパスを含む）を残さない
+strip = true

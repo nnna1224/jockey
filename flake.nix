@@ -37,6 +37,10 @@
         CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingw.stdenv.cc.targetPrefix}cc";
         # Rust std links libpthread.a statically on windows-gnu.
         CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-L native=${mingw.windows.pthreads}/lib";
+        # 配る exe にビルドした人のホームやリポジトリのパスを残さない（panic の場所の文字列など）
+        shellHook = ''
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="$CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS --remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=jockey"
+        '';
       };
     };
 }
