@@ -8,6 +8,11 @@ pub(crate) fn toggle_pause(state: &mut State) {
     state.control.toggle_pause();
 }
 
+/// 設定ウィンドウの一時停止のオン・オフ（APP-R-5）。
+pub(crate) fn set_paused(state: &mut State, paused: bool) {
+    state.control.set_paused(paused);
+}
+
 pub(crate) fn is_paused(state: &State) -> bool {
     state.control.is_paused()
 }

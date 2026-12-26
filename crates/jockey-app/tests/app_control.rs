@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use jockey_app::settings_doc::Settings;
-use jockey_app::{Effect, MouseButton};
+use jockey_app::{Effect, Event, MouseButton, UiCommand};
 
 // APP-R-2：起動直後は常に表示中
 #[test]
@@ -46,6 +46,33 @@ fn app_r_7_input_while_paused_is_never_shown() {
     assert!(run.texts().is_empty());
     let run = run.tap_char(ch('B'), 'b');
     assert_eq!(run.texts(), strs(&["b"]));
+}
+
+// APP-R-5, APP-R-6：設定ウィンドウから一時停止に切り替えると表示停止に入る（トレイの見た目は Shell が is_paused で合わせる）
+#[test]
+fn app_r_5_pause_from_settings_window() {
+    let run = Run::started()
+        .open_settings()
+        .tap_char(ch('A'), 'a')
+        .send(Event::Ui(UiCommand::SetPaused(true)));
+    assert!(run.is_paused());
+    assert!(run.texts().is_empty());
+}
+
+// APP-R-5：設定ウィンドウで今と同じ状態を指定しても変わらない（再開に入れ替わらない）
+#[test]
+fn app_r_5_setting_the_current_state_changes_nothing() {
+    let run = Run::started()
+        .toggle_pause()
+        .open_settings()
+        .send(Event::Ui(UiCommand::SetPaused(true)));
+    assert!(run.is_paused());
+    assert!(run.effects.is_empty(), "取り直しも描き直しも求めない");
+    let run = run.tap_char(ch('A'), 'a');
+    assert!(run.texts().is_empty(), "入力は表示されないまま");
+    let run = run.send(Event::Ui(UiCommand::SetPaused(false)));
+    assert!(!run.is_paused());
+    assert_eq!(run.effects, [Effect::RequestPressedSnapshot], "OV-R-7");
 }
 
 // APP-R-8, APP-INV-6：一時停止中であることは表示領域に出さない

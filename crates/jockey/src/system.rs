@@ -3,25 +3,52 @@
 use core::num::NonZeroU32;
 
 use jockey_app::{DoubleClickSpec, Monitor, MonitorId, MonitorLayout, Rect, Span};
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::{E_UNEXPECTED, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW,
-    MonitorFromPoint,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK};
-use windows::core::{Error, Result};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, MONITORINFOF_PRIMARY, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+};
+use windows::core::{BOOL, Error, Result};
 
-/// 接続中のモニタ。R1 の暫定では主モニタだけを読む（表示先のモニタを選ぶ設定ウィンドウを作るときに全モニタにする。構成 14 節）。
+/// 接続中のすべてのモニタ（APR-R-6、APR-R-7）。表示の変化の知らせ（`WM_DISPLAYCHANGE`・`WM_DPICHANGED`・
+/// `WM_SETTINGCHANGE`）で読み直す（構成 5.3）。
 pub(crate) fn snapshot() -> Result<MonitorLayout> {
-    // SAFETY: 引数だけで主モニタのハンドルを得る。
-    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
-    Ok(MonitorLayout::new(monitor(primary)?, Vec::new()))
+    let mut handles: Vec<HMONITOR> = Vec::new();
+    // SAFETY: 列挙の間だけ生きている Vec を渡し、コールバックがそこにハンドルを足す。
+    unsafe {
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM((&raw mut handles) as isize),
+        )
+        .ok()?;
+    }
+    let (primary, others): (Vec<_>, Vec<_>) = handles
+        .into_iter()
+        .map(monitor)
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .partition(|(_, is_primary)| *is_primary);
+    let primary = primary.into_iter().next().ok_or_else(unexpected)?.0;
+    Ok(MonitorLayout::new(
+        primary,
+        others.into_iter().map(|(monitor, _)| monitor).collect(),
+    ))
 }
 
-/// モニタの識別子（デバイス名 `\\.\DISPLAYn`）・作業領域（タスクバーを除く）・DPI。
-fn monitor(handle: HMONITOR) -> Result<Monitor> {
+unsafe extern "system" fn collect(handle: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    // SAFETY: `snapshot` が渡した、列挙の間だけ生きている Vec。
+    unsafe { (*(data.0 as *mut Vec<HMONITOR>)).push(handle) };
+    BOOL::from(true)
+}
+
+/// モニタの識別子（デバイス名 `\\.\DISPLAYn`）・作業領域（タスクバーを除く）・DPI と、主モニタか。
+fn monitor(handle: HMONITOR) -> Result<(Monitor, bool)> {
     let mut info = MONITORINFOEXW {
         monitorInfo: MONITORINFO {
             cbSize: size_of::<MONITORINFOEXW>() as u32,
@@ -46,12 +73,19 @@ fn monitor(handle: HMONITOR) -> Result<Monitor> {
         right,
         bottom,
     } = info.monitorInfo.rcWork;
-    let invalid = || Error::from_hresult(windows::Win32::Foundation::E_UNEXPECTED);
-    Ok(Monitor {
-        id: MonitorId::new(&String::from_utf16_lossy(&name[..length])).ok_or_else(invalid)?,
+    let monitor = Monitor {
+        id: MonitorId::new(&String::from_utf16_lossy(&name[..length])).ok_or_else(unexpected)?,
         work_area: Rect::from_edges(left, top, right, bottom),
-        dpi: NonZeroU32::new(dpi_x).ok_or_else(invalid)?,
-    })
+        dpi: NonZeroU32::new(dpi_x).ok_or_else(unexpected)?,
+    };
+    Ok((
+        monitor,
+        info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+    ))
+}
+
+fn unexpected() -> Error {
+    Error::from_hresult(E_UNEXPECTED)
 }
 
 /// ダブルクリックの判定の値（MOU-R-16）：時間と、2 回目を押してよい矩形の幅・高さ。

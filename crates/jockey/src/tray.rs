@@ -1,7 +1,8 @@
-//! タスクトレイのアイコンと右クリックメニュー（「一時停止」「終了」）。APP-R-1、APP-R-5、APP-R-8、APP-R-13。
+//! タスクトレイのアイコンと右クリックメニュー（「一時停止」「設定」「終了」）。APP-R-1、APP-R-5、APP-R-8、APP-R-9、
+//! APP-R-11、APP-R-13。アイコンのダブルクリックは「設定」と同じ（Q-APP-6 の暫定）。
 //!
 //! トレイのウィンドウは表示しないトップレベルウィンドウで、ブロードキャスト（`TaskbarCreated`・
-//! `WM_SETTINGCHANGE`・`WM_ENDSESSION`）も受ける（構成 5.3）。選ばれた操作と受けた知らせは
+//! `WM_SETTINGCHANGE`・`WM_DISPLAYCHANGE`・`WM_ENDSESSION`）も受ける（構成 5.3）。選ばれた操作と受けた知らせは
 //! `Notice` にしてメインのウィンドウへ渡し、何をするかは `event_loop` が決める。
 
 use std::cell::Cell;
@@ -16,11 +17,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, DefWindowProcW, DestroyMenu,
-    DestroyWindow, GetCursorPos, HICON, MENU_ITEM_FLAGS,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW,
-    SendMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    DestroyWindow, GetCursorPos, HICON, MENU_ITEM_FLAGS, MF_CHECKED, MF_SEPARATOR, MF_STRING,
+    MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW, SendMessageW, SetForegroundWindow,
+    SetMenuDefaultItem, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_NULL,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{Owned, PCWSTR, Result, w};
 
@@ -38,17 +39,21 @@ const PAUSED_ICON: u16 = 2;
 pub(crate) enum Notice {
     /// メニューの「一時停止」（APP-R-5）。
     TogglePause = 1,
+    /// メニューの「設定」とアイコンのダブルクリック（APP-R-9）。
+    OpenSettings,
     /// メニューの「終了」（APP-R-11）。
     Exit,
-    /// Windows の設定が変わった（ダブルクリックの値を読み直す。構成 5.3）。
+    /// Windows の設定・モニタの構成・DPI が変わった（ダブルクリックの値と、作業領域と DPI を含むモニタの一覧を
+    /// 読み直す。構成 5.3）。
     SettingChange,
     /// サインアウト・シャットダウンで終わる（確認を出さない。APP-R-16）。送ってから戻るまでに片付ける。
     EndSession,
 }
 
 impl Notice {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::TogglePause,
+        Self::OpenSettings,
         Self::Exit,
         Self::SettingChange,
         Self::EndSession,
@@ -217,21 +222,15 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
             if matches!(lparam.0 as u32 & 0xFFFF, WM_RBUTTONUP | WM_CONTEXTMENU) =>
         {
             if let Some(notice) = show_menu(hwnd, link.look) {
-                // SAFETY: 値だけのメッセージを自分のスレッドのメインのウィンドウへポストする。
-                let _ = unsafe {
-                    PostMessageW(
-                        Some(link.main),
-                        link.message,
-                        WPARAM(notice as usize),
-                        LPARAM(0),
-                    )
-                };
+                post(link, notice);
             }
         }
-        (WM_SETTINGCHANGE, Some(link)) => {
-            let notice = WPARAM(Notice::SettingChange as usize);
-            // SAFETY: 値だけのメッセージを自分のスレッドのメインのウィンドウへポストする。
-            let _ = unsafe { PostMessageW(Some(link.main), link.message, notice, LPARAM(0)) };
+        (WM_APP_TRAY, Some(link)) if lparam.0 as u32 & 0xFFFF == WM_LBUTTONDBLCLK => {
+            post(link, Notice::OpenSettings);
+        }
+        // 表示しないウィンドウなので、DPI の変化で大きさを変える必要はない
+        (WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED, Some(link)) => {
+            post(link, Notice::SettingChange);
         }
         (WM_ENDSESSION, Some(link)) if wparam.0 != 0 => {
             // 戻ると終わらされうるので、戻る前に片付けさせる（送り先は同じスレッドなので直接呼ばれる）
@@ -249,6 +248,7 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
 }
 
 /// カーソルの位置にメニューを出し、選ばれた項目を返す。「一時停止」は一時停止中にチェックを付ける（APP-R-8）。
+/// 項目の順序は app-control.md のルールの順（一時停止 APP-R-5・設定 APP-R-9・終了 APP-R-11）。
 fn show_menu(hwnd: HWND, look: Look) -> Option<Notice> {
     let pause_flags = match look {
         Look::Showing => MF_STRING,
@@ -257,6 +257,7 @@ fn show_menu(hwnd: HWND, look: Look) -> Option<Notice> {
     let item = |flags: MENU_ITEM_FLAGS, notice: Notice, text| (flags, notice as usize, text);
     let items = [
         item(pause_flags, Notice::TogglePause, w!("一時停止")),
+        item(MF_STRING, Notice::OpenSettings, w!("設定")),
         (MF_SEPARATOR, 0, PCWSTR::null()),
         item(MF_STRING, Notice::Exit, w!("終了")),
     ];
@@ -267,6 +268,8 @@ fn show_menu(hwnd: HWND, look: Look) -> Option<Notice> {
         let chosen = items
             .into_iter()
             .try_for_each(|(flags, id, text)| AppendMenuW(menu, flags, id, text))
+            // ダブルクリックと同じ項目を太字にする
+            .and_then(|()| SetMenuDefaultItem(menu, Notice::OpenSettings as u32, 0))
             .and_then(|()| GetCursorPos(&mut cursor))
             .map(|()| {
                 let _ = SetForegroundWindow(hwnd);
@@ -278,4 +281,17 @@ fn show_menu(hwnd: HWND, look: Look) -> Option<Notice> {
         let _ = DestroyMenu(menu);
         chosen.ok().and_then(|id| Notice::from_wparam(WPARAM(id)))
     }
+}
+
+/// 値だけのメッセージを自分のスレッドのメインのウィンドウへポストする。
+fn post(link: Link, notice: Notice) {
+    // SAFETY: 値だけのメッセージを自分のスレッドのメインのウィンドウへポストする。
+    let _ = unsafe {
+        PostMessageW(
+            Some(link.main),
+            link.message,
+            WPARAM(notice as usize),
+            LPARAM(0),
+        )
+    };
 }

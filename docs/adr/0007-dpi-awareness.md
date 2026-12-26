@@ -25,7 +25,7 @@ Accepted（2026-12-25。E-DPI-1 が不合格なら、下の代替に切り替え
 1. **マニフェスト**（bin のクレートに置く `jockey.exe.manifest`）に次を書く：
    - `<dpiAwareness>PerMonitorV2</dpiAwareness>`：値は PerMonitorV2 だけを書く。NFR-5 の範囲（1703 以降）ではすべて PerMonitorV2 になるので、v1（`PerMonitor`）を次の候補として並べない。
    - `<requestedExecutionLevel level="asInvoker" uiAccess="false"/>`：自分から昇格しないことを明示する（OV-R-10、ADR-0004 の 5）。
-   - 設定ウィンドウのためのコモンコントロール v6 の依存（`Microsoft.Windows.Common-Controls`）を同じマニフェストに入れるかは、設定ウィンドウを作るときに決める（本 ADR の範囲外）。
+   - コモンコントロール v6 の依存（`Microsoft.Windows.Common-Controls`）は同じマニフェストに入れた（終了の確認のタスクダイアログ〔ADR-0010〕と設定ウィンドウのコントロールの見た目に使う）。
 2. **埋め込み**：`.rc` に `1 24 "jockey.exe.manifest"`（ID 1、RT_MANIFEST = 24）を書き、`build.rs` で devShell の `x86_64-w64-mingw32-windres` を呼んでオブジェクトを作り、`cargo:rustc-link-arg` でリンクする。外部のクレート（`embed-resource` など）は、手で呼ぶ方法が通らないときだけ使う（依存を増やさないため）。マニフェストは exe の中に入るので、exe 1 つのまま（NFR-2）。
 3. **プログラム側の約束**：
    - 座標・大きさはすべて物理ピクセルで扱う。オーバーレイの文字サイズ・余白・角丸・距離は、表示先モニタの DPI（`GetDpiForMonitor`、または作ったウィンドウの `GetDpiForWindow`）÷ 96 を掛けて求める（APR-R-8・APR-R-12）。Domain・Application には「DPI の倍率」を値として渡し、Win32 は呼ばせない。

@@ -34,6 +34,8 @@ pub enum Event {
 pub enum UiCommand {
     /// トレイメニューの「一時停止」（APP-R-5）。
     TogglePause,
+    /// 設定ウィンドウの一時停止のオン・オフ。すでにその状態なら何も変えない（APP-R-5）。
+    SetPaused(bool),
     /// 設定ウィンドウを開く：トレイメニューの「設定」と、二重起動の知らせ（APP-R-4、APP-R-9）。
     OpenSettings,
     /// 設定ウィンドウの「取り消し」と、閉じる操作。編集中の値を捨てる（APR-R-19、APP-R-10。Q-APR-6 が決まるまで同じ扱い）。

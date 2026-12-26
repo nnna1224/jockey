@@ -12,6 +12,11 @@ impl AppState {
         self.paused = !self.paused;
     }
 
+    /// 設定ウィンドウの一時停止のオン・オフ：指定した状態にする。すでにその状態なら何も変わらない（APP-R-5）。
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
     /// 一時停止中か（表示停止かを返す。APP-INV-3、APP-INV-4）。
     pub fn is_paused(&self) -> bool {
         self.paused

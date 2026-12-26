@@ -43,6 +43,7 @@ impl Engine {
             Event::Ui(command) => {
                 match command {
                     UiCommand::TogglePause => control_flow::toggle_pause(state),
+                    UiCommand::SetPaused(paused) => control_flow::set_paused(state, paused),
                     UiCommand::OpenSettings => effects.push(settings_flow::open(state)),
                     UiCommand::CloseSettings => effects.extend(settings_flow::close(state)),
                     UiCommand::EditSettings(settings) => settings_flow::edit(state, settings),
