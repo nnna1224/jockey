@@ -26,6 +26,8 @@
         packages = [
           rust
           mingw.stdenv.cc
+          # tools/check-nfr.sh がソースを検査するため
+          pkgs.ripgrep
           # tools/make-icons.sh でアイコンを作り直すため（ビルドには要らない）
           pkgs.imagemagick
           pkgs.librsvg

@@ -1,16 +1,22 @@
 //! TST-PBT：中心部分（`Engine`・設定の文書・配置）の不変条件を、任意の入力列で成り立つ性質として確かめる。
-//! テスト名に要件 ID・不変条件 ID を入れる（TST-RT）。
+//! テスト名に要件 ID・不変条件 ID を入れる（TST-RT）。性質にしない不変条件とその理由は
+//! `docs/requirements/traceability.md` の「性質のテストの扱い」。
 //!
 //! - 試行回数：proptest の既定（1 つの性質につき 256 回）。環境変数 `PROPTEST_CASES` で変える。
 //!   例：`PROPTEST_CASES=10000 cargo test-core --test properties`
+//! - 乱数の種：既定は実行ごとに変わる。環境変数 `PROPTEST_RNG_SEED`（u64）で固定でき、同じ種と試行回数なら
+//!   同じ入力列を試す。例：`PROPTEST_RNG_SEED=12345 cargo test-core --test properties`
 //! - 反例の再現：失敗すると、proptest が縮めた反例の種を `crates/jockey-app/proptest-regressions/properties.txt`
 //!   に書く。このファイルはリポジトリに入れ、以後の実行では毎回、先にその種を試す。
 //!
 //! `Engine` の性質は、入力列と一緒に「物理的に押されているキー」と「`Engine` が押下を受け取ったキー」の
 //! モデル（`Sim`）を進め、`Engine` の外から見える `Frame`・`Effect`・`next_deadline` と比べる。
 //! 押下中の項目は、遠い未来の `Frame` に残る項目として見分ける（離した項目はそこでは消えている）。
+//! 長押し（KEY-R-21）と残ったキー（KEY-R-22）の性質のために、モデルは押下中のキーごとに押した時刻と、
+//! 残ったキーの待ちの起点になりうる時刻を持つ。項目ごとの起点は持たない（`Engine` の写しになるため）ので、
+//! 押した時刻からは「起点はその時刻より前にならない」ことだけを使う。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core::num::NonZeroU32;
 
@@ -29,6 +35,8 @@ use proptest::test_runner::FileFailurePersistence;
 /// 同時表示数の上限（KEY-R-13）・表示時間とフェード（OV-R-4）・長押しのしきい値（OV-R-5）。R1 の固定値。
 const CAPACITY: usize = 5;
 const DISPLAY: u64 = 2000;
+const FADE: u64 = 300;
+const HOLD: u64 = 1000;
 /// 押下中の項目だけが残る十分先の時刻までの長さ（表示時間とフェードより十分長い）。
 const FAR: u64 = 10_000_000;
 
@@ -354,6 +362,8 @@ enum Expect {
     Any,
     /// 表示列の見た目は変わらず、描き直しも求めない。
     Unchanged,
+    /// 表示列の項目と表記（秒数を除く）は変わらない（キーを離しても項目は増えず、表記も変わらない）。
+    Kept,
     /// この `Effect` の列をちょうど返す。
     Effects(Vec<Effect>),
     /// 押すのない離すで、押して離した項目（表記）が最も新しい位置に足される（KEY-R-23）。
@@ -366,10 +376,24 @@ enum Expect {
     Edit(Option<(Settings, Vec<Effect>, Vec<Effect>)>),
 }
 
+/// Tick の結果（KEY-R-22 の残ったキーの項目を見るため）。
+#[derive(Debug)]
+struct TickSeen {
+    at: u64,
+    /// Tick で足された押下中の項目（残ったキーの項目）の、その時刻の表記。
+    added: Option<String>,
+    /// 足された項目のキーをすべて押し始めた時刻（最も遅いもの）。
+    pressed_since: Option<u64>,
+    /// 残ったキーの待ちの起点になりうる時刻（最後に待ちを確実に終えた後の、キーの離しと修飾キーの押し足し）。
+    starts: Vec<u64>,
+}
+
 /// 1 操作の結果。
 #[derive(Debug)]
 struct Outcome {
     before: View,
+    /// 操作の前の押下中の項目（遠い未来の `Frame`）と、それぞれのキーをすべて押し始めた時刻（最も遅いもの）。
+    held_before: Vec<((String, f32), Option<u64>)>,
     after: View,
     effects: Vec<Effect>,
     expect: Expect,
@@ -377,6 +401,11 @@ struct Outcome {
     same_time: bool,
     /// キーかマウスの入力か（項目が 1 操作で高々 1 つ増える）。
     input: bool,
+    /// `Engine` が新しい押下として受け取るキーの押下か（表示停止・取り直し待ち・オートリピート・離すまで
+    /// 使わないキーでない）。
+    fresh_press: bool,
+    /// この操作で届けた Tick（先に届けたものと `Step::Tick`）。
+    ticks: Vec<TickSeen>,
 }
 
 struct Sim {
@@ -386,10 +415,18 @@ struct Sim {
     physical_buttons: BTreeSet<MouseButton>,
     /// `Engine` が押下を受け取って追跡しているキー（`ModifierTracker` の `held` と `HeldKeys`）。
     tracked: BTreeSet<Key>,
+    /// 追跡している通常キーを押した時刻と、追跡している修飾キーを（左右のどちらかで）押し始めた時刻。
+    main_since: BTreeMap<Key, u64>,
+    modifier_since: BTreeMap<Modifier, u64>,
+    /// 残ったキーの待ちの起点になりうる時刻（KEY-R-22：キーの離し・修飾キーの押し足し）。待ちを確実に
+    /// 終える操作（通常キーの押下、修飾キーを伴うマウス操作、表示停止、押下の取り直し、項目を足した）で空にする。
+    leftover_starts: Vec<u64>,
     /// 離すまで使わないキー（`SuppressedKeys`）。
     suppressed: BTreeSet<Key>,
     /// 押下を受け取ったボタン（`ButtonState` が `Pressed`）。
     buttons: BTreeSet<MouseButton>,
+    /// 起動か表示停止の後に、受け付けたボタンの押下があったか（なければダブルクリックの 1 回目がない。MOU-INV-6）。
+    clicked_since_stop: bool,
     paused: bool,
     awaiting_since: Option<u64>,
     window_open: bool,
@@ -406,8 +443,12 @@ impl Sim {
             physical_keys: BTreeSet::new(),
             physical_buttons: BTreeSet::new(),
             tracked: BTreeSet::new(),
+            main_since: BTreeMap::new(),
+            modifier_since: BTreeMap::new(),
+            leftover_starts: Vec::new(),
             suppressed: BTreeSet::new(),
             buttons: BTreeSet::new(),
+            clicked_since_stop: false,
             paused: false,
             awaiting_since: Some(0),
             window_open: false,
@@ -427,9 +468,74 @@ impl Sim {
         view(&self.engine, self.now)
     }
 
+    /// 押下中の項目（遠い未来の `Frame` に残る項目）。
+    fn held(&self) -> View {
+        view(&self.engine, self.now + FAR)
+    }
+
     /// キー・ボタンの押下と離しを受け付けるか（表示停止中でも取り直し待ちでもない）。
     fn accepting(&self) -> bool {
         !self.paused && self.awaiting_since.is_none()
+    }
+
+    /// 項目の表記にあるキーをすべて押し始めた時刻（最も遅いもの）。キーの項目でないか、追跡していない
+    /// キーを含むなら `None`。
+    fn pressed_since(&self, text: &str) -> Option<u64> {
+        let parsed = parse(text);
+        if parsed.mouse.is_some() {
+            return None;
+        }
+        let modifiers = parsed
+            .modifiers
+            .iter()
+            .map(|m| self.modifier_since.get(m).copied());
+        let mains = parsed.mains.iter().map(|k| self.main_since.get(k).copied());
+        modifiers
+            .chain(mains)
+            .try_fold(None, |latest: Option<u64>, since| {
+                since.map(|since| Some(latest.map_or(since, |l| l.max(since))))
+            })?
+    }
+
+    /// 追跡しているキーに合わせて押した時刻を足し・外す（足すのは今押したキーだけ）。
+    fn sync_since(&mut self) {
+        let now = self.now;
+        let modifiers = modifiers_of(&self.tracked);
+        self.modifier_since.retain(|m, _| modifiers.contains(m));
+        for modifier in modifiers {
+            self.modifier_since.entry(modifier).or_insert(now);
+        }
+        let mains: BTreeSet<Key> = self
+            .tracked
+            .iter()
+            .copied()
+            .filter(|key| matches!(key, Key::Main(_)))
+            .collect();
+        self.main_since.retain(|key, _| mains.contains(key));
+        for key in mains {
+            self.main_since.entry(key).or_insert(now);
+        }
+    }
+
+    /// Tick を届け、足された押下中の項目（残ったキーの項目）を見る。
+    fn tick(&mut self) -> (Vec<Effect>, TickSeen) {
+        let held = self.held();
+        let effects = self.handle(Event::Tick);
+        let after = self.held();
+        let grew = after.len() > held.len()
+            || after.last().map(|(t, _)| strip_seconds(t))
+                != held.last().map(|(t, _)| strip_seconds(t));
+        let added = grew.then(|| self.view().last().unwrap().0.clone());
+        let seen = TickSeen {
+            at: self.now,
+            pressed_since: added.as_deref().and_then(|text| self.pressed_since(text)),
+            added,
+            starts: self.leftover_starts.clone(),
+        };
+        if seen.added.is_some() {
+            self.leftover_starts.clear();
+        }
+        (effects, seen)
     }
 
     fn enter_pause(&mut self) -> Vec<Effect> {
@@ -437,6 +543,8 @@ impl Sim {
         self.tracked.clear();
         self.suppressed.clear();
         self.buttons.clear();
+        self.leftover_starts.clear();
+        self.clicked_since_stop = false;
         vec![Effect::Redraw]
     }
 
@@ -448,13 +556,23 @@ impl Sim {
 
     fn step(&mut self, op: &Op) -> Outcome {
         self.now += op.delta;
+        let mut ticks = Vec::new();
         if op.tick_first {
-            self.handle(Event::Tick);
+            ticks.push(self.tick().1);
         }
         let before = self.view();
+        let held_before = self
+            .held()
+            .into_iter()
+            .map(|item| {
+                let since = self.pressed_since(&item.0);
+                (item, since)
+            })
+            .collect();
         let accepting = self.accepting();
         let mut same_time = true;
         let mut input = true;
+        let mut fresh_press = false;
         // 先に Tick を届けていなければ、キーの入力の前に残ったキーの項目が足されうる（KEY-R-22）
         let unchanged_if = |ignored: bool| {
             if ignored && (op.tick_first || !accepting) {
@@ -472,6 +590,13 @@ impl Sim {
                 self.physical_keys.insert(key);
                 if accepting && !self.suppressed.contains(&key) {
                     self.tracked.insert(key);
+                }
+                fresh_press = accepting && !repeat;
+                if fresh_press {
+                    match key {
+                        Key::Main(_) => self.leftover_starts.clear(),
+                        Key::Modifier(..) => self.leftover_starts.push(self.now),
+                    }
                 }
                 let typed = |upper: bool| {
                     let name = key_name(key);
@@ -495,17 +620,20 @@ impl Sim {
                 if accepting && !self.suppressed.remove(&key) {
                     self.tracked.remove(&key);
                 }
+                if accepting && !was_suppressed {
+                    self.leftover_starts.push(self.now);
+                }
                 let effects = self.handle(Event::Key(KeyEvent::up(key)));
                 let unpressed_main = matches!(key, Key::Main(_)) && !was_tracked && !was_suppressed;
+                let ignored =
+                    !accepting || was_suppressed || (unpressed_main && modifiers.is_empty());
                 let expect =
                     if accepting && op.tick_first && unpressed_main && !modifiers.is_empty() {
                         Expect::Tap(combo(&modifiers, &key_name(key)))
+                    } else if !ignored && op.tick_first {
+                        Expect::Kept
                     } else {
-                        unchanged_if(
-                            !accepting
-                                || was_suppressed
-                                || (unpressed_main && modifiers.is_empty()),
-                        )
+                        unchanged_if(ignored)
                     };
                 (effects, expect)
             }
@@ -516,17 +644,23 @@ impl Sim {
             Step::MouseDown(button, x, y) => {
                 self.physical_buttons.insert(*button);
                 let modifiers = modifiers_of(&self.tracked);
+                // 起動か表示停止の後の最初の押下は、ダブルクリックにならない（MOU-INV-6）
+                let first = !self.clicked_since_stop;
                 if accepting {
                     self.buttons.insert(*button);
+                    self.clicked_since_stop = true;
                 }
                 let effects = self.handle(Event::Mouse(MouseInput::ButtonDown(
                     *button,
                     Point::new(*x, *y),
                 )));
+                if effects.contains(&Effect::Redraw) && !modifiers.is_empty() {
+                    self.leftover_starts.clear();
+                }
                 let expect = if accepting {
-                    let names = [Some(click_name(*button)), double_name(*button)];
+                    let double = double_name(*button).filter(|_| !first);
                     Expect::Press(
-                        names
+                        [Some(click_name(*button)), double]
                             .into_iter()
                             .flatten()
                             .map(|name| combo(&modifiers, name))
@@ -555,6 +689,9 @@ impl Sim {
             Step::Wheel(direction) => {
                 let modifiers = modifiers_of(&self.tracked);
                 let effects = self.handle(Event::Mouse(MouseInput::Wheel(*direction)));
+                if effects.contains(&Effect::Redraw) && !modifiers.is_empty() {
+                    self.leftover_starts.clear();
+                }
                 let expect = if self.paused {
                     Expect::Unchanged
                 } else {
@@ -575,6 +712,7 @@ impl Sim {
                 let effects = self.handle_at(Event::Pressed { keys, buttons }, made);
                 if !self.paused && self.awaiting_since.is_some_and(|since| made >= since) {
                     self.awaiting_since = None;
+                    self.leftover_starts.clear();
                     self.suppressed = self
                         .physical_keys
                         .difference(&self.tracked)
@@ -625,7 +763,9 @@ impl Sim {
             }
             Step::Tick => {
                 input = false;
-                (self.handle(Event::Tick), Expect::Any)
+                let (effects, seen) = self.tick();
+                ticks.push(seen);
+                (effects, Expect::Any)
             }
             Step::TogglePause => {
                 input = false;
@@ -693,13 +833,17 @@ impl Sim {
                 (effects, Expect::Effects(Vec::new()))
             }
         };
+        self.sync_since();
         Outcome {
             before,
+            held_before,
             after: self.view(),
             effects,
             expect,
             same_time,
             input,
+            fresh_press,
+            ticks,
         }
     }
 
@@ -735,6 +879,73 @@ fn run(ops: &[Op], mut check: impl FnMut(&Sim, &Op, &Outcome)) -> Sim {
     sim
 }
 
+fn stripped(view: &View) -> Vec<&str> {
+    view.iter().map(|(text, _)| strip_seconds(text)).collect()
+}
+
+/// 押下中の項目（遠い未来の `Frame` に残るもの）それぞれの、`view` の中の位置。押下中の項目は消えず
+/// 不透明度 1 なので、`view` の不透明度 1 の項目の部分列として同じ順に並ぶ。表記（秒数を除く）で後ろから照らし合わせる。
+fn held_positions<'a>(
+    view: &View,
+    held: impl DoubleEndedIterator<Item = &'a String>,
+) -> Vec<usize> {
+    let mut end = view.len();
+    let mut positions: Vec<usize> = held
+        .rev()
+        .map(|text| {
+            end = view[..end]
+                .iter()
+                .rposition(|(t, opacity)| {
+                    *opacity == 1.0 && strip_seconds(t) == strip_seconds(text)
+                })
+                .unwrap_or_else(|| panic!("押下中の項目 {text} が {view:?} に見えていない"));
+            end
+        })
+        .collect();
+    positions.reverse();
+    positions
+}
+
+/// 通常キーを含む項目（秒数を除いた表記）。
+fn key_items(view: &View) -> Vec<&str> {
+    stripped(view)
+        .into_iter()
+        .filter(|text| {
+            let parsed = parse(text);
+            parsed.mouse.is_none() && !parsed.mains.is_empty()
+        })
+        .collect()
+}
+
+fn is_suffix<T: PartialEq>(suffix: &[T], of: &[T]) -> bool {
+    suffix.len() <= of.len() && of[of.len() - suffix.len()..] == *suffix
+}
+
+/// 同じ値を、まっさらな `Engine`（一時停止したことがない）の設定ウィンドウで書かせた文書。
+fn document_of(settings: &Settings) -> String {
+    let (mut engine, _) = Engine::new(Loaded::default(), Millis::from_ms(0));
+    engine.handle(Event::Ui(UiCommand::OpenSettings), Millis::from_ms(1));
+    // 既定値と同じ値は書かない（APR-SC-80）ので、違う値にしてから変える
+    let mut other = settings.clone();
+    other.appearance.anchor = if settings.appearance.anchor == Anchor::TopLeft {
+        Anchor::TopRight
+    } else {
+        Anchor::TopLeft
+    };
+    engine.handle(
+        Event::Ui(UiCommand::EditSettings(other)),
+        Millis::from_ms(2),
+    );
+    let effects = engine.handle(
+        Event::Ui(UiCommand::EditSettings(settings.clone())),
+        Millis::from_ms(3),
+    );
+    let Some(Effect::WriteSettings(document)) = effects.last() else {
+        panic!("{effects:?}");
+    };
+    document.clone()
+}
+
 // ---- 性質：Engine ----
 
 proptest! {
@@ -744,7 +955,7 @@ proptest! {
     /// 表記は KEY-INV-2・KEY-INV-3 の形（修飾キーは決まった順で重複せず、空の項目・重複した通常キーがない）、
     /// 秒数はしきい値以上でキーの項目にだけ添う。
     #[test]
-    fn pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed(ops in ops()) {
+    fn pbt_1_key_inv_1_2_3_15_mou_inv_10_frame_is_well_formed(ops in ops()) {
         run(&ops, |sim, _, outcome| {
             let items = &outcome.after;
             assert!(items.len() <= CAPACITY, "{items:?}");
@@ -771,9 +982,13 @@ proptest! {
     /// PBT-2：無視すべき入力（表示停止中・取り直し待ちのキーとボタン、オートリピート、離すまで使わないキー、
     /// 押下を受け取っていないボタンの離し、修飾キーなしの押すのない離す）は見た目を変えず、描き直しも求めない。
     /// 1 つのキー・マウスの入力で項目は高々 1 つ増える。見た目が変わったら描き直しを求める。
-    /// 押すのない離す・ボタン・ホイールで足す項目の表記は、その瞬間の修飾キーとの組み合わせ。
+    /// キーを離しても（押すのない離すを除く）項目は増えず表記も変わらない（組み合わせ済みから待機に戻っても
+    /// 修飾キー単独の項目を出さない。KEY-INV-7）。押すのない離す・ボタン・ホイールで足す項目の表記は、
+    /// モデルが追跡している修飾キーとの組み合わせ（`held_modifiers` が追跡している修飾キーをちょうど返し、
+    /// マウス操作で変わらない。KEY-INV-9）。表示停止中は何も出さず、表示停止の後の最初のボタンの押下は
+    /// ダブルクリックにならない（MOU-INV-6）。
     #[test]
-    fn pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should(ops in ops()) {
+    fn pbt_2_key_inv_5_6_7_9_11_21_mou_inv_3_6_9_11_ov_r_2_inputs_change_only_what_they_should(ops in ops()) {
         run(&ops, |sim, op, outcome| {
             let Outcome { before, after, effects, .. } = outcome;
             if outcome.same_time && before != after {
@@ -790,6 +1005,9 @@ proptest! {
                 Expect::Unchanged => {
                     assert_eq!(before, after, "{op:?}");
                     assert!(!effects.contains(&Effect::Redraw), "{op:?}");
+                }
+                Expect::Kept => {
+                    assert_eq!(stripped(before), stripped(after), "{op:?}: 離したら項目か表記が変わった");
                 }
                 Expect::Tap(text) => {
                     assert_eq!(after.last().map(|(t, _)| t), Some(text), "{op:?}");
@@ -815,7 +1033,7 @@ proptest! {
     #[test]
     fn pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed(ops in ops()) {
         run(&ops, |sim, op, outcome| {
-            let far = view(&sim.engine, sim.now + FAR);
+            let far = sim.held();
             let tracked_modifiers = modifiers_of(&sim.tracked);
             let mut modifier_only = Vec::new();
             for (index, (text, _)) in far.iter().enumerate() {
@@ -850,9 +1068,11 @@ proptest! {
 
     /// PBT-4：期限（NFR-2、構成 7 節）。Tick の後の期限は今より後か `None`。期限がなければ見た目はこの先も
     /// 変わらず、期限までは表記と項目数が変わらない。離した項目の表記（秒数）は後で変わらない（KEY-INV-15）。
-    /// 最後にすべてを離して時間を進めると、有限回の Tick で全項目が消えて期限がなくなる（MOU-INV-8、OV-R-3）。
+    /// この操作で離した項目（押下中でなくなった項目・押すのない離す・ホイール）は、離してから表示時間（2.0 秒）
+    /// の間は不透明度 1、その後のフェード（0.3 秒）の間は 1 から 0 へ時間に比例して下がり、2.3 秒で消える（OV-R-3、
+    /// OV-R-4）。最後にすべてを離して時間を進めると、有限回の Tick で全項目が消えて期限がなくなる（MOU-INV-8、OV-R-3）。
     #[test]
-    fn pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry(ops in ops()) {
+    fn pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_4_deadlines_fade_and_expiry(ops in ops()) {
         let mut sim = run(&ops, |sim, op, outcome| {
             let now = sim.now;
             let deadline = sim.engine.next_deadline(Millis::from_ms(now)).map(Millis::as_ms);
@@ -861,7 +1081,7 @@ proptest! {
             }
             let texts = |v: &View| v.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
             match deadline {
-                None => assert_eq!(view(&sim.engine, now + FAR), outcome.after, "{op:?}: 期限がないのに見た目が変わる"),
+                None => assert_eq!(sim.held(), outcome.after, "{op:?}: 期限がないのに見た目が変わる"),
                 Some(d) if d > now => {
                     assert_eq!(texts(&view(&sim.engine, d - 1)), texts(&outcome.after), "{op:?}: 期限 {d} の前に表記が変わる");
                 }
@@ -875,6 +1095,9 @@ proptest! {
                     }
                 }
             }
+            if outcome.same_time {
+                assert_fades_from_now(sim, op, outcome);
+            }
         });
         sim.drain();
         prop_assert!(sim.view().is_empty(), "{:?}", sim.view());
@@ -887,9 +1110,10 @@ proptest! {
     /// 変えた値はすぐ効いて、前と違えば設定値だけの文書を書くよう求める（APR-INV-2、APR-INV-6、APR-INV-7）。
     /// その文書を読むと同じ値になる（ADR-0008）。一時停止の状態（`Engine::is_paused`。トレイの見た目の元）は
     /// どの操作の後もモデルどおりで（APP-INV-4）、モデルでは一時停止中は表示停止（その間の入力を無視することは
-    /// PBT-2 で確かめる。APP-INV-3）。
+    /// PBT-2 で確かめる。APP-INV-3）。書く文書は値だけで決まり（一時停止したことのない `Engine` が同じ値で書く
+    /// 文書と同じ）、それを読んで起動し直すと表示中で始まる（APP-INV-15：一時停止の状態は保存しない）。
     #[test]
-    fn pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model(ops in ops()) {
+    fn pbt_5_app_inv_3_4_5_7_11_15_apr_inv_2_6_7_commands_follow_model(ops in ops()) {
         run(&ops, |sim, op, outcome| match &outcome.expect {
             _ if sim.engine.is_paused() != sim.paused => panic!("{op:?}: is_paused が {} でない", sim.paused),
             Expect::Effects(expected) => assert_eq!(&outcome.effects, expected, "{op:?}"),
@@ -899,11 +1123,167 @@ proptest! {
                     panic!("{op:?}: {:?}", outcome.effects);
                 };
                 assert_document_has_only_settings(document);
-                assert_eq!(settings_doc::load(Some(document.as_bytes())), Loaded { settings: settings.clone(), warnings: vec![] });
+                let loaded = settings_doc::load(Some(document.as_bytes()));
+                assert_eq!(loaded, Loaded { settings: settings.clone(), warnings: vec![] });
+                assert_eq!(document, &document_of(settings), "{op:?}: 文書が値以外（一時停止 {}）で変わる", sim.paused);
+                let (restarted, effects) = Engine::new(loaded, Millis::from_ms(0));
+                assert!(!restarted.is_paused() && effects == [Effect::RequestPressedSnapshot], "{op:?}: {effects:?}");
                 assert_eq!(save_effects, expected_save, "{op:?}");
             }
             _ => {}
         });
+    }
+
+    /// PBT-11：同時押しのまとめ（KEY-INV-18、KEY-R-21）。新しく押したキーは、そのとき長押し中（秒数を添えた
+    /// 押下中）の通常キーを含む項目があるときだけ、最も新しいその項目にまとまる。まとめでは項目数が増えず、
+    /// まとめた項目はもとの項目のキーに押したキーを足したもので最も新しく、他の通常キーの項目は変わらない。
+    /// 長押し中の項目がなければ、通常キーを含む項目は変わらず（押し出しを除く）、新しい同時押しはできない。
+    /// 長押し中に見える項目は、その項目のキーをすべて押し始めてからしきい値（1.0 秒）以上経っている
+    /// （起点はキーを押した時刻より前にならないので、しきい値未満の重なりからはまとめない）。
+    /// 修飾キー単独の項目が押下中のときは置き換え・更新（KEY-R-8、KEY-R-9）なので対象にしない。
+    #[test]
+    fn pbt_11_key_inv_18_key_r_21_merge_only_into_long_held_item(ops in ops()) {
+        run(&ops, |sim, op, outcome| {
+            let Step::Down(key) = op.step else { return };
+            if !outcome.fresh_press || !op.tick_first {
+                return;
+            }
+            let Outcome { before, after, held_before, .. } = outcome;
+            let positions = held_positions(before, held_before.iter().map(|((text, _), _)| text));
+            let mut long = None;
+            for (((text, _), since), &at) in held_before.iter().zip(&positions) {
+                let parsed = parse(text);
+                if parsed.mouse.is_some() {
+                    continue;
+                }
+                if parsed.mains.is_empty() {
+                    return; // 修飾キー単独の項目が押下中（KEY-R-8、KEY-R-9）
+                }
+                if parse(&before[at].0).tenths.is_some() {
+                    assert!(since.is_none_or(|since| sim.now - since >= HOLD),
+                        "{op:?}: {} はキーを押し始めて {} ms で長押し中", before[at].0, sim.now - since.unwrap());
+                    long = Some(at);
+                }
+            }
+            let (key_before, key_after) = (key_items(before), key_items(after));
+            let chords = |items: &[&str]| items.iter().filter(|t| parse(t).mains.len() >= 2).count();
+            let newest = after.last().map(|(text, _)| parse(text));
+            match long {
+                None => {
+                    assert!(chords(&key_after) <= chords(&key_before), "{op:?}: 長押し中の項目がないのに同時押しができた {before:?} → {after:?}");
+                    let kept = match key {
+                        Key::Main(_) => {
+                            assert_eq!(newest.map(|n| n.mains), Some(vec![key]), "{op:?}: {after:?}");
+                            &key_after[..key_after.len() - 1]
+                        }
+                        Key::Modifier(..) => &key_after[..],
+                    };
+                    assert!(is_suffix(kept, &key_before), "{op:?}: 長押し中の項目がないのにまとめた {before:?} → {after:?}");
+                }
+                Some(at) => {
+                    assert!(after.len() <= before.len(), "{op:?}: まとめで項目が増えた {before:?} → {after:?}");
+                    let target = parse(&before[at].0);
+                    let (mut modifiers, mut mains) = (target.modifiers, target.mains);
+                    match key {
+                        Key::Main(_) => mains.push(key),
+                        Key::Modifier(modifier, _) => {
+                            modifiers.push(modifier);
+                            modifiers.sort();
+                            modifiers.dedup();
+                        }
+                    }
+                    let newest = newest.unwrap();
+                    assert_eq!((newest.modifiers, newest.mains), (modifiers, mains), "{op:?}: {} にまとまらない {after:?}", before[at].0);
+                    let rest: View = before.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, item)| item.clone()).collect();
+                    assert_eq!(&key_after[..key_after.len() - 1], &key_items(&rest)[..], "{op:?}: まとめで他の項目が変わった");
+                }
+            }
+        });
+    }
+
+    /// PBT-12：残ったキーの項目（KEY-INV-20、KEY-R-22）。時間の経過（Tick）で足される押下中の項目は、
+    /// 待ちの起点（キーの離しか修飾キーの押し足しの時刻で、その項目のキーをすべて押し始めた後、かつ通常キーの
+    /// 押下・修飾キーを伴うマウス操作・表示停止・押下の取り直しより後）からしきい値以上経っていて、
+    /// 添えた秒数はその起点から数えた値。残ったキーをすべて離した後に足されないことは、押下中の項目が
+    /// 押しているキーだけを含むこと（PBT-3）で確かめる。
+    #[test]
+    fn pbt_12_key_inv_20_key_r_22_leftover_counts_from_since(ops in ops()) {
+        run(&ops, |_, op, outcome| {
+            for tick in &outcome.ticks {
+                let Some(text) = &tick.added else { continue };
+                let tenths = parse(text).tenths.unwrap_or_else(|| panic!("{op:?}: 残ったキーの項目 {text} に秒数がない"));
+                let from = tick.pressed_since.unwrap_or(0);
+                assert!(
+                    tick.starts.iter().any(|&since| since >= from && tick.at - since >= HOLD && (tick.at - since) / 100 == tenths),
+                    "{op:?}: {} の {text} は、起点になりうる時刻 {:?}（キーを押し始めた {from} 以降）のどれから数えても合わない",
+                    tick.at, tick.starts,
+                );
+            }
+        });
+    }
+}
+
+/// この操作で離した項目の不透明度は、今から表示時間の間は 1、フェードの間は比例して下がり、その後は消える
+/// （OV-R-3、OV-R-4）。離すだけの操作（キーの離し・ボタンの離し・押下の一覧）では押下中でなくなった項目を、
+/// 押すのない離す・ホイールでは足した項目を見る。他の操作は項目を消しうる（置き換え・まとめ・押し出し）ので、
+/// 押下中でなくなった項目が離したものか消したものか見分けられず、対象にしない。同じ表記の項目は新しいほど
+/// 後ろにあり後で消えるので、最も新しいものを見る。
+fn assert_fades_from_now(sim: &Sim, op: &Op, outcome: &Outcome) {
+    let held_after = sim.held();
+    let still_held = stripped(&held_after);
+    let mut released: Vec<String> = Vec::new();
+    match (&outcome.expect, &op.step) {
+        (Expect::Tap(text) | Expect::Wheel(text), _) => released.push(text.clone()),
+        (Expect::Kept, _) | (_, Step::MouseUp(_) | Step::Snapshot { .. }) => {
+            let mut remaining = still_held.clone();
+            for ((text, _), _) in &outcome.held_before {
+                let base = strip_seconds(text);
+                match remaining.iter().position(|t| *t == base) {
+                    Some(at) => {
+                        remaining.remove(at);
+                    }
+                    None => released.push(base.to_string()),
+                }
+            }
+        }
+        _ => {}
+    }
+    for text in released
+        .iter()
+        .filter(|t| !still_held.contains(&t.as_str()))
+    {
+        for d in [
+            0,
+            1,
+            DISPLAY - 1,
+            DISPLAY,
+            DISPLAY + 1,
+            DISPLAY + FADE / 2,
+            DISPLAY + FADE - 1,
+            DISPLAY + FADE,
+            op.peek,
+        ] {
+            let later = view(&sim.engine, sim.now + d);
+            let found = later.iter().rev().find(|(t, _)| strip_seconds(t) == text);
+            match found {
+                _ if d >= DISPLAY + FADE => assert!(
+                    found.is_none(),
+                    "{op:?}: 離して {d} ms の {text} が消えていない {later:?}"
+                ),
+                None => panic!("{op:?}: 離して {d} ms の {text} がない {later:?}"),
+                Some((_, opacity)) => {
+                    let expected = if d <= DISPLAY {
+                        1.0
+                    } else {
+                        1.0 - (d - DISPLAY) as f32 / FADE as f32
+                    };
+                    assert!(
+                        (opacity - expected).abs() < 1e-4,
+                        "{op:?}: 離して {d} ms の {text} の不透明度 {opacity}（{expected} のはず）"
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -1000,17 +1380,8 @@ proptest! {
     /// PBT-6：書いた文書を読むと同じ値になる（ADR-0008、APR-R-26）。表示先・隅・文字サイズのどの組み合わせでも。
     #[test]
     fn pbt_6_adr_0008_apr_r_26_written_document_reads_back(settings in any_settings()) {
-        let (mut engine, _) = Engine::new(Loaded::default(), Millis::from_ms(0));
-        engine.handle(Event::Ui(UiCommand::OpenSettings), Millis::from_ms(1));
-        // 既定値と同じ値は書かない（APR-SC-80）ので、違う値にしてから変える
-        let mut other = settings.clone();
-        other.appearance.anchor = if settings.appearance.anchor == Anchor::TopLeft { Anchor::TopRight } else { Anchor::TopLeft };
-        engine.handle(Event::Ui(UiCommand::EditSettings(other)), Millis::from_ms(2));
-        let effects = engine.handle(Event::Ui(UiCommand::EditSettings(settings.clone())), Millis::from_ms(3));
-        let Some(Effect::WriteSettings(document)) = effects.last() else {
-            panic!("{effects:?}");
-        };
-        assert_document_has_only_settings(document);
+        let document = document_of(&settings);
+        assert_document_has_only_settings(&document);
         prop_assert_eq!(settings_doc::load(Some(document.as_bytes())), Loaded { settings, warnings: vec![] });
     }
 
