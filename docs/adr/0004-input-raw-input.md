@@ -3,6 +3,8 @@
 ## Status
 Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 のどれかが「代替に切り替える条件」に当たったら、キーだけを WH_KEYBOARD_LL にする新しい ADR を書き、本 ADR を Superseded にする）
 
+2026-12-26 追記：反復 1・2 の実機の確認で、E-IN-1 は合格（代替に切り替える条件に当たらない）、E-IN-5 は一部だけ確かめた（[構成](../architecture/overview.md) の 12 節）。E-IN-2・E-IN-3 と E-IN-5 の残りで条件を判定する。
+
 ## Context
 - JocKey はどのアプリが前面にあっても、キーとマウスの押下・離し・ホイールを受け取る必要がある（F1・F2）。
 - 要件からの制約：
@@ -34,7 +36,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
 4. **OV-R-11（プログラムが送った入力）**：注入された入力を除かない。`RAWINPUTHEADER.hDevice` が NULL かどうか（注入の目印とされる。〔未確認〕）で振り分けない。キー割り当てツールの使用時に割り当て後のキーだけが見えるかは E-IN-5 で確かめる。
 5. **OV-R-10（管理者として動くアプリ）**：回避策を入れない。uiAccess は署名とインストールが要り NFR-2・NFR-4 と両立しないので採らない。マニフェストは `asInvoker` とし、自分から昇格しない（ADR-0007）。
 6. **オートリピート**：Raw Input にフラグがないので、押下中の集合を持ち、集合にあるキーの押下は「リピート」として新しい押下にしない。集合は Domain（F1 の `HeldKeys`、F2 の `ButtonState`）が持つ。入力スレッドはリピートも含めてそのまま渡す。
-7. **起動時・表示停止の解除時の押下**：`GetAsyncKeyState` で全 VK とマウスボタンを読み、押下中のものの一覧（`PressedSnapshot`）を作る。Domain はそれを「押下を受け取っていない」ものとして扱う（OV-R-7）。一覧は入力スレッドで作り、同じキューに積む（WM_INPUT との順序を保つため。ADR-0006）。左右の入れ替えは 3 と同じく SM_SWAPBUTTON で読み替える。
+7. **起動時・表示停止の解除時の押下**：`GetAsyncKeyState` で全 VK とマウスボタンを読み、押下中のものの一覧（`PressedKeys`・`PressedButtons`。`Event::Pressed { keys, buttons }` で渡す）を作る。Domain はそれを「押下を受け取っていない」ものとして扱う（OV-R-7）。一覧は入力スレッドで作り、同じキューに積む（WM_INPUT との順序を保つため。ADR-0006）。左右の入れ替えは 3 と同じく SM_SWAPBUTTON で読み替える。
 8. **文字（KEY-R-2・KEY-R-4・KEY-INV-16）**：入力スレッドで、キーを押した WM_INPUT を受けた時点で求め、`KeyEvent.ch` に入れる。
    - 配列：`GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow()))`（前面スレッドの配列）。
    - キーの状態配列は `GetKeyboardState` を使わず自前で作る：Shift（入力スレッドが受けた左右 Shift の押下・離しから）と Caps Lock のトグル（`GetKeyState(VK_CAPITAL) & 1`。新しさは E-IN-3）だけを立てる。Ctrl・Alt・Win は立てない（それらを伴うときは Domain がキー名で出し、`ch` を使わない。KEY-R-4）。
@@ -42,7 +44,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
    - 入力スレッドで求める理由：KEY-INV-16 は「押した瞬間」の配列と状態を求めるが、メインスレッドは描画や設定ウィンドウで遅れうる。ToUnicodeEx（0x4）は状態を変えないので、入力スレッドで呼んでも前面アプリに影響しない。
 9. **ダブルクリック（MOU-R-16）**：Windows の通知を使わず Domain（F2）で自前判定する。判定の値は `GetDoubleClickTime` と `SM_CXDOUBLECLK` / `SM_CYDOUBLECLK` を Shell（`system`）が読み、WM_SETTINGCHANGE で読み直して Domain に渡す。位置は 2 の `GetMessagePos`（物理ピクセル。ADR-0007 の PerMonitorV2 による）。
 10. **ホイールの目盛り（MOU-R-11）**：`usButtonData`（符号付き）を方向ごとに積算し、WHEEL_DELTA（120）に達するごとに 1 目盛りとして 1 件の入力にする（高分解能ホイールの小さな値で目盛り数が増えないようにするため）。方向が変わったら積算を捨てる。
-11. **差し替えの境界**：入力スレッドの出力を Domain の `KeyEvent` / `MouseInput` と `PressedSnapshot` に固定する。取得方式の trait は作らない（実装は 1 つ。ARC-SOLID）。代替に切り替えるときは `input` モジュールの内側だけを書き換える。
+11. **差し替えの境界**：入力スレッドの出力を Application の `Event`（`Key(KeyEvent)`・`Mouse(MouseInput)`・`Pressed { keys, buttons }`）とその時刻 `Millis` に固定する。取得方式の trait は作らない（実装は 1 つ。ARC-SOLID）。代替に切り替えるときは `input` モジュールの内側だけを書き換える。
 
 ### 代替（キーだけ WH_KEYBOARD_LL）に切り替える条件
 次のどれかが成り立ったら、キーだけを WH_KEYBOARD_LL（exe のモジュールハンドルで導入、DLL なし）にする。マウスは Raw Input のままにする（WH_MOUSE_LL は移動ごとに同期で呼ばれ NFR-1 に最も不利なため）。
