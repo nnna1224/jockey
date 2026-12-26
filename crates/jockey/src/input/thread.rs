@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::Sender;
 
-use jockey_app::{Event, Key, KeyEvent, MainKey, Modifier, Point, PressedButtons, PressedKeys};
+use jockey_app::{Event, Key, KeyEvent, MainKey, Point, PressedButtons, PressedKeys};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_CHAR, MapVirtualKeyExW,
@@ -115,8 +115,6 @@ fn receive(hwnd: HWND, mut outbox: Outbox) {
 /// 入力スレッドだけが持つ変換の状態。
 #[derive(Default)]
 struct Translator {
-    /// 左右の Shift の押下（文字を求める状態配列に使う。ADR-0004 の 8）。
-    shift: [bool; 2],
     wheel: Wheel,
 }
 
@@ -157,16 +155,14 @@ impl Translator {
         let layout = foreground_layout();
         let key = classify(raw.VKey, raw.MakeCode, raw.Flags, |vk| cap_of(vk, layout))?;
         let down = raw.Flags & RI_KEY_BREAK == 0;
-        if let Key::Modifier(Modifier::Shift, side) = key {
-            self.shift[side as usize] = down;
-        }
         Some(Event::Key(if !down {
             KeyEvent::up(key)
         } else if let Key::Main(MainKey::Character(_)) = key {
-            let shift = self.shift.contains(&true);
-            KeyEvent::down(key, typed_char(raw.VKey, raw.MakeCode, shift, layout))
+            // Shift の有無は項目ごとに domain が選ぶ（KEY-R-4, KEY-R-21, KEY-R-22）
+            let typed = |shift| typed_char(raw.VKey, raw.MakeCode, shift, layout);
+            KeyEvent::down(key, typed(false), typed(true))
         } else {
-            KeyEvent::down(key, None)
+            KeyEvent::down(key, None, None)
         }))
     }
 }

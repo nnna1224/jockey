@@ -94,9 +94,14 @@ impl Run {
         self
     }
 
-    /// 押す。`typed` はそのとき入力される文字（Shell が配列・Shift・Caps Lock から求める）。
+    /// 押す。`typed` はそのとき入力される文字（Shell が配列・Shift・Caps Lock から求める。Shift の有無によらず同じとする）。
     pub fn down(self, key: Key, typed: Option<char>) -> Self {
-        self.send(Event::Key(KeyEvent::down(key, typed)))
+        self.send(Event::Key(KeyEvent::down(key, typed, typed)))
+    }
+
+    /// 文字キーを押す。`plain`・`shifted` は Shift なし・ありで入力される文字（Shift の有無が後で変わるとき）。
+    pub fn type_down_both(self, key: Key, plain: char, shifted: char) -> Self {
+        self.send(Event::Key(KeyEvent::down(key, Some(plain), Some(shifted))))
     }
 
     /// 修飾キーや名前のキーを押す（入力される文字はない）。

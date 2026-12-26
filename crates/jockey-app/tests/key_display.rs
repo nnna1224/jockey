@@ -174,7 +174,12 @@ fn key_r_8_modifier_shows_on_press_and_counts_from_release() {
     assert_eq!(held.texts(), strs(&["Win"]));
     let held = held.wait(10_000);
     assert_eq!(held.opacities(), [1.0]);
-    assert_eq!(held.deadline(), None);
+    assert_eq!(
+        held.texts(),
+        strs(&["Win 10.0秒"]),
+        "修飾キー単独にも秒数（Q-KEY-13）"
+    );
+    assert_eq!(held.deadline(), Some(held.now + 100), "秒数の期限だけ");
     let released = held.up(WIN);
     assert_eq!(released.deadline(), Some(released.now + 2000));
 }
@@ -205,9 +210,15 @@ fn key_r_9_added_modifier_updates_same_item() {
 // KEY-R-9：修飾キーの一部を先に離しても項目は増えず表記も変わらない（暫定、Q-KEY-5）
 #[test]
 fn key_r_9_partial_release_keeps_item_and_label() {
-    let run = Run::started().press(CTRL).press(SHIFT).up(SHIFT);
+    let run = Run::started().press(CTRL).press(SHIFT);
+    let shift_pressed = run.now;
+    let run = run.up(SHIFT);
     assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
-    assert_eq!(run.deadline(), None, "まだ表示時間を数えていない");
+    assert_eq!(
+        run.deadline(),
+        Some(shift_pressed + 500),
+        "長押しの秒数の期限だけで、まだ表示時間を数えていない"
+    );
     let run = run.up(CTRL);
     assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
     assert_eq!(run.deadline(), Some(run.now + 2000));
@@ -256,8 +267,9 @@ fn key_inv_5_auto_repeat_adds_nothing() {
         .press(ARROW_RIGHT)
         .press(ARROW_RIGHT);
     assert_eq!(run.texts(), strs(&["→"]));
-    let run = Run::started().press(CTRL).press(CTRL).wait(1000);
-    assert_eq!(run.texts(), strs(&["Ctrl"]));
+    // オートリピートで起点を変えない（Ctrl を押してから 1.0 秒、オートリピートからは 0.999 秒）
+    let run = Run::started().press(CTRL).press(CTRL).wait(999);
+    assert_eq!(run.texts(), strs(&["Ctrl 1.0秒"]));
 }
 
 // 長押しのしきい値は暫定 0.5 秒、秒数の表記は暫定「1.2秒」（Q-6）。`wait(ms)` は押してからの経過をちょうど ms 進める。
@@ -326,12 +338,42 @@ fn key_r_11_combo_counts_from_main_key_press() {
     assert_eq!(run.texts(), strs(&["Ctrl + Z 0.6秒"]));
 }
 
-// KEY-R-11（例外。暫定、Q-KEY-13）：修飾キー単独の項目には秒数を添えない
+// KEY-R-11（Q-KEY-13 で決定）：修飾キー単独の項目にも秒数を添え、離すと止まる
 #[test]
-fn key_r_11_modifier_only_item_has_no_seconds() {
-    let run = Run::started().press(CTRL).wait(500).press(CTRL).wait(500);
+fn key_r_11_modifier_only_item_counts_seconds() {
+    let run = Run::started().press(CTRL).wait(500).press(CTRL).wait(499);
+    assert_eq!(run.texts(), strs(&["Ctrl 1.0秒"]));
+    assert_eq!(run.deadline(), Some(run.now + 100));
+    let run = run.up(CTRL);
+    let released = run.now;
+    assert_eq!(run.deadline(), Some(released + 2000));
+    assert_eq!(
+        run.wait(1000).texts(),
+        strs(&["Ctrl 1.0秒"]),
+        "離した時点で止まる"
+    );
+}
+
+// KEY-R-11（境界：修飾キー単独の長押しのしきい値の直前）：しきい値の前に離せば秒数を添えない
+#[test]
+fn key_r_11_modifier_released_before_threshold_has_no_seconds() {
+    let run = Run::started().press(CTRL).wait(400).up(CTRL);
     assert_eq!(run.texts(), strs(&["Ctrl"]));
-    assert_eq!(run.deadline(), None, "秒数のために描き直さない");
+    let run = Run::started().press(CTRL).wait(499);
+    assert_eq!(run.texts(), strs(&["Ctrl"]));
+    assert_eq!(run.wait(1).texts(), strs(&["Ctrl 0.5秒"]));
+}
+
+// KEY-R-9, KEY-R-11（境界）：修飾キー単独の項目に修飾キーを足すと秒数を数え直す
+#[test]
+fn key_r_9_added_modifier_restarts_seconds() {
+    let run = Run::started().press(CTRL).wait(1000);
+    assert_eq!(run.texts(), strs(&["Ctrl 1.0秒"]));
+    let run = run.press(SHIFT);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
+    let run = run.wait(499);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift"]));
+    assert_eq!(run.wait(1).texts(), strs(&["Ctrl + Shift 0.5秒"]));
 }
 
 // KEY-R-11、構成 7 節：押下中は、しきい値と、その後の 0.1 秒ごとに描き直しの期限を持つ
@@ -365,7 +407,11 @@ fn key_r_12_fades_after_display_time_then_disappears() {
 #[test]
 fn key_r_12_combo_counts_from_main_key_release() {
     let run = Run::started().press(CTRL).tap_char(ch('C'), 'c');
-    assert_eq!(run.deadline(), Some(run.now + 2000));
+    let released = run.now;
+    let run = run.wait(2150);
+    assert_eq!(run.texts()[0], "Ctrl + C");
+    assert_eq!(run.opacities()[0], 0.5, "C を離した時点から数える");
+    assert_eq!(run.now - released, 2150);
 }
 
 // KEY-R-13：上限ちょうどになるまでは何も消えない
@@ -530,4 +576,271 @@ fn key_r_18_auto_repeat_across_stop_is_not_shown() {
         .type_down(ch('A'), 'a')
         .type_down(ch('A'), 'a');
     assert!(run.texts().is_empty());
+}
+
+// KEY-R-21：長押し中の項目に別のキーを足すと 1 項目にまとまる（秒数は消える）
+#[test]
+fn key_r_21_key_added_to_long_held_item_merges() {
+    let a_then_b = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b');
+    assert_eq!(a_then_b.texts(), strs(&["A + B"]));
+    let b_then_a = Run::started()
+        .type_down(ch('B'), 'b')
+        .wait(700)
+        .type_down(ch('A'), 'a');
+    assert_eq!(b_then_a.texts(), strs(&["B + A"]), "押した順");
+    let ctrl_a_then_b = Run::started()
+        .press(CTRL)
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b');
+    assert_eq!(ctrl_a_then_b.texts(), strs(&["Ctrl + A + B"]));
+    let a_then_ctrl = Run::started().type_down(ch('A'), 'a').wait(700).press(CTRL);
+    assert_eq!(
+        a_then_ctrl.texts(),
+        strs(&["Ctrl + A"]),
+        "「Ctrl」の単独の項目は出ない"
+    );
+    // Shift だけを伴う文字キーは入力される文字（KEY-R-4）
+    let a_then_shift = Run::started()
+        .type_down_both(ch('A'), 'a', 'A')
+        .wait(700)
+        .press(SHIFT);
+    assert_eq!(a_then_shift.texts(), strs(&["A"]));
+}
+
+// KEY-R-21, KEY-R-11：まとめた項目の秒数は足したキーを押した時刻から数える
+#[test]
+fn key_r_21_merged_item_counts_from_added_key() {
+    let run = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b');
+    let b_pressed = run.now;
+    let run = run.wait(400);
+    assert_eq!(run.texts(), strs(&["A + B"]));
+    assert_eq!(run.deadline(), Some(b_pressed + 500));
+    assert_eq!(run.wait(100).texts(), strs(&["A + B 0.5秒"]));
+}
+
+// KEY-R-21（境界）：しきい値ちょうどで足すとまとまり、直前に足すと別の項目になる（KEY-INV-18）
+#[test]
+fn key_r_21_merges_from_threshold_exactly() {
+    let exactly = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(499)
+        .type_down(ch('B'), 'b');
+    assert_eq!(exactly.texts(), strs(&["A + B"]));
+    for before in [399, 498] {
+        let run = Run::started()
+            .type_down(ch('A'), 'a')
+            .wait(before)
+            .type_down(ch('B'), 'b');
+        assert_eq!(run.texts(), strs(&["a", "b"]), "{before}");
+    }
+}
+
+// KEY-R-21（例外）：速く打ったときの重なりはまとめない
+#[test]
+fn key_r_21_fast_overlap_is_not_merged() {
+    let run = Run::started()
+        .type_down(ch('A'), 'a')
+        .type_down(ch('B'), 'b')
+        .up(ch('A'))
+        .up(ch('B'));
+    assert_eq!(run.texts(), strs(&["a", "b"]));
+}
+
+// KEY-R-21：まとめた項目が長押しになればさらに足す（3 つ以上の同時押し）
+#[test]
+fn key_r_21_three_keys_merge() {
+    let run = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b')
+        .wait(600)
+        .type_down(ch('C'), 'c');
+    assert_eq!(run.texts(), strs(&["A + B + C"]));
+}
+
+// KEY-R-21（境界）：まとめた項目は表示列の最後に置く
+#[test]
+fn key_r_21_merged_item_goes_last() {
+    let run = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .click(jockey_app::MouseButton::Left)
+        .type_down(ch('B'), 'b');
+    assert_eq!(run.texts(), strs(&["左クリック", "A + B"]));
+}
+
+// KEY-R-21, KEY-R-13（例外）：長押し中の項目が押し出された後に押したキーは別の項目になる
+#[test]
+fn key_r_21_no_merge_into_pushed_out_item() {
+    let run = Run::started().type_down(ch('A'), 'a');
+    let a_pressed = run.now;
+    let run = run.fill(5);
+    assert_eq!(run.texts(), strs(&["1", "2", "3", "4", "5"]));
+    let until_700 = a_pressed + 699 - run.now;
+    let run = run.wait(until_700).type_down(ch('B'), 'b');
+    assert_eq!(run.now - a_pressed, 700);
+    assert_eq!(run.texts(), strs(&["2", "3", "4", "5", "b"]));
+}
+
+// KEY-R-22：組み合わせから通常キーを離して修飾キーを押し続けると、時間の経過だけで新しい項目になる
+#[test]
+fn key_r_22_leftover_modifier_becomes_new_item() {
+    let run = Run::started().press(CTRL).tap_char(ch('S'), 's');
+    let released = run.now;
+    assert_eq!(run.deadline(), Some(released + 500), "残ったキーの期限");
+    // 残ったキーのオートリピートは起点を変えない（KEY-R-11）
+    let run = run.wait(300).press(CTRL).wait(198);
+    assert_eq!(run.texts(), strs(&["Ctrl + S"]));
+    let run = run.wait(1);
+    assert_eq!(run.now - released, 500);
+    assert_eq!(run.texts(), strs(&["Ctrl + S", "Ctrl 0.5秒"]));
+    assert_eq!(run.wait(500).texts(), strs(&["Ctrl + S", "Ctrl 1.0秒"]));
+}
+
+// KEY-R-22（境界）：残った修飾キーをしきい値の前に離せば何も足さない
+#[test]
+fn key_r_22_leftover_released_before_threshold_adds_nothing() {
+    for before in [399, 498] {
+        let run = Run::started()
+            .press(CTRL)
+            .tap_char(ch('S'), 's')
+            .wait(before)
+            .up(CTRL)
+            .wait(1000);
+        assert_eq!(run.texts(), strs(&["Ctrl + S"]), "{before}");
+        assert_eq!(run.deadline(), Some(run.now + 1000 - before - 1));
+    }
+}
+
+// KEY-R-22, KEY-R-12：組み合わせから修飾キーを離して通常キーを押し続けると新しい項目になる
+#[test]
+fn key_r_22_leftover_main_key_becomes_new_item() {
+    let run = Run::started()
+        .press(CTRL)
+        .type_down(ch('Z'), 'z')
+        .wait(800)
+        .up(CTRL);
+    let released = run.now;
+    assert_eq!(run.texts(), strs(&["Ctrl + Z 0.8秒"]));
+    let run = run.wait(500);
+    assert_eq!(run.texts(), strs(&["Ctrl + Z 0.8秒", "z 0.5秒"]));
+    let run = run.wait(1650);
+    assert_eq!(run.now - released, 2150);
+    assert_eq!(run.opacities(), [0.5, 1.0], "Ctrl を離した時点から数える");
+}
+
+// KEY-R-22：同時押しの一部を離して残りを押し続けると残りのキーの項目になる
+#[test]
+fn key_r_22_leftover_of_chord() {
+    let a_b = Run::started()
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b')
+        .wait(600)
+        .up(ch('B'))
+        .wait(500);
+    assert_eq!(a_b.texts(), strs(&["A + B 0.6秒", "a 0.5秒"]));
+    let ctrl_a_b = Run::started()
+        .press(CTRL)
+        .type_down(ch('A'), 'a')
+        .wait(700)
+        .type_down(ch('B'), 'b')
+        .wait(600)
+        .up(ch('B'))
+        .wait(500);
+    assert_eq!(
+        ctrl_a_b.texts(),
+        strs(&["Ctrl + A + B 0.6秒", "Ctrl + A 0.5秒"])
+    );
+}
+
+// KEY-R-22（Shift だけを伴う文字）：Shift を離して文字キーを押し続けると、Shift なしの文字の項目になる
+#[test]
+fn key_r_22_leftover_after_shift_release_uses_plain_char() {
+    let run = Run::started()
+        .press(SHIFT)
+        .type_down_both(ch('A'), 'a', 'A')
+        .wait(700)
+        .up(SHIFT)
+        .wait(500);
+    assert_eq!(run.texts(), strs(&["A 0.7秒", "a 0.5秒"]));
+}
+
+// KEY-R-22, KEY-R-8：残った修飾キーの項目は次の通常キーで組み合わせに置き換わる
+#[test]
+fn key_r_22_leftover_modifier_item_is_replaced_by_combo() {
+    let run = Run::started().press(CTRL).tap_char(ch('C'), 'c').wait(500);
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl 0.5秒"]));
+    let run = run.wait(499).type_down(ch('V'), 'v');
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + V"]));
+}
+
+// KEY-R-22（例外）：残った修飾キーのしきい値の前に通常キーを押すと残りの項目は出ない
+#[test]
+fn key_r_22_key_before_threshold_cancels_leftover() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .wait(299)
+        .tap_char(ch('V'), 'v')
+        .up(CTRL)
+        .wait(1000);
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + V"]));
+}
+
+// KEY-R-22（例外）：残った修飾キーが他の押下中の項目に含まれていれば出さない
+#[test]
+fn key_r_22_leftover_shown_in_other_held_item_is_not_added() {
+    let run = Run::started()
+        .press(CTRL)
+        .type_down(ch('C'), 'c')
+        .type_down(ch('V'), 'v')
+        .up(ch('C'))
+        .wait(500);
+    // 残ったキーの項目（「Ctrl 0.5秒」）は足されない。押し続けている「Ctrl + V」には秒数が添う
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + V 0.5秒"]));
+}
+
+// KEY-R-10, KEY-R-22（例外。暫定、Q-KEY-17）：修飾キーを押したままのマウス操作の後に押し続けても F1 は項目を足さない
+#[test]
+fn key_r_22_no_leftover_after_modifier_and_mouse() {
+    use jockey_app::MouseButton::Left;
+    let run = Run::started().press(CTRL).click(Left).wait(1000).up(CTRL);
+    assert_eq!(run.texts(), strs(&["Ctrl + 左クリック"]));
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .click(Left)
+        .wait(1000);
+    assert_eq!(run.texts(), strs(&["Ctrl + C", "Ctrl + 左クリック"]));
+}
+
+// KEY-R-7, KEY-R-22（境界。数え直しは暫定、Q-KEY-6）：組み合わせ後に足した修飾キーごと押し続けると残りのキーの項目になる
+#[test]
+fn key_r_22_modifier_added_while_waiting_restarts_and_joins() {
+    let run = Run::started()
+        .press(CTRL)
+        .tap_char(ch('C'), 'c')
+        .wait(300)
+        .press(SHIFT)
+        .wait(499);
+    assert_eq!(run.texts(), strs(&["Ctrl + C"]));
+    assert_eq!(
+        run.wait(1).texts(),
+        strs(&["Ctrl + C", "Ctrl + Shift 0.5秒"])
+    );
+}
+
+// KEY-R-9, KEY-R-22（暫定、Q-KEY-16）：修飾キーだけの項目は一部を離しても押下中のまま秒数を数え続ける
+#[test]
+fn key_r_22_does_not_apply_to_modifier_only_item() {
+    let run = Run::started().press(CTRL).press(SHIFT).up(SHIFT).wait(1000);
+    assert_eq!(run.texts(), strs(&["Ctrl + Shift 1.0秒"]));
 }

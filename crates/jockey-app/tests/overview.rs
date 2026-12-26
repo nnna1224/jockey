@@ -43,7 +43,7 @@ fn ov_r_7_snapshot_older_than_launch_is_ignored() {
         jockey_app::Millis::from_ms(99),
     );
     engine.handle(
-        Event::Key(jockey_app::KeyEvent::down(ch('A'), Some('a'))),
+        Event::Key(jockey_app::KeyEvent::down(ch('A'), Some('a'), Some('A'))),
         jockey_app::Millis::from_ms(101),
     );
     assert!(

@@ -47,6 +47,7 @@ impl Engine {
                 false
             }
             Event::Tick => {
+                key_flow::tick(state, now);
                 state.list.prune(now);
                 true
             }
@@ -66,6 +67,9 @@ impl Engine {
     /// 次に描き直しが要る時刻。何も動かないときは `None`（NFR-2）。
     pub fn next_deadline(&self, now: Millis) -> Option<Millis> {
         frame::next_deadline(&self.state.list, now)
+            .into_iter()
+            .chain(key_flow::next_deadline(&self.state))
+            .min()
     }
 
     /// 一時停止中か。トレイメニューのチェックとアイコンの見た目に使う（APP-R-8、APP-INV-4）。

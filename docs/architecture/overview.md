@@ -205,10 +205,10 @@ jockey/
 | | `Modifier`、`ModifierSet` | F1 の `Modifier`・`ModifierSet`。KEY-INV-2、KEY-R-19 |
 | | `HoldSeconds`（`text()` が「1.2秒」の表記）、`hold_seconds(pressed_at, released_at: Option<Millis>, now, threshold: Span) -> Option<HoldSeconds>`、`next_hold_change(pressed_at, now, threshold) -> Millis`（秒数の表記が次に変わる時刻。7 節） | F1 の `hold_seconds`、F5 の `hold_seconds`。OV-R-5, KEY-R-11, KEY-INV-15, GRP-R-10, GRP-INV-10, Q-6 |
 | | `StopState::new(paused)`（R3 で非表示を足す）、`is_stopped(self) -> bool`、`transition(old, new) -> StopTransition`（`Enter` ｜ `Leave` ｜ `Unchanged`） | OV-R-1, OV-R-2, OV-R-7, APP-INV-3, PRV-INV-4, PRV-INV-6, Q-3 |
-| `display` | `DisplayList<T>`：`new(capacity: NonZeroUsize, Timing)`、`push_held(T, now)`・`push_released(T, now)`（消え終えた項目を除いてから、上限なら最も古い項目を押し出して足す）、`release_held(now, is_target)`、`replace_held(is_target, T)`、`remove_held(is_target)`、`rehold_newest(is_target, T, now) -> Option<T>`（当たる最も新しい項目を置き換えて押下中に戻す。なければ `T` を返す）、`prune(now)`、`clear()`、`visible(now) -> impl Iterator<Item = Visible { item, opacity, released_at }>`、`next_deadline(now) -> Option<Millis>`。`Timing::new(display, fade)`。項目は ID ではなく、項目を選ぶ関数（`is_target`）で指す。上限は実行時の値 | F1 の `DisplayList`・`push`・`apply`・`tick`、F2 の `LabelPhase`。OV-R-3, KEY-R-3, KEY-R-12, KEY-R-13, KEY-R-20, KEY-INV-1, KEY-INV-10, KEY-INV-17, MOU-R-4, MOU-R-14, MOU-R-15, MOU-INV-8, MOU-INV-10, Q-APR-9 |
-| `key`（F1） | `Key`、`MainKey`、`NamedKey`、`FunctionKey`、`Side`。`KeyEvent::down(key, ch: Option<char>)`・`KeyEvent::up(key)`（`ch` は押した瞬間の配列・Shift・Caps Lock で入力される文字で、Shell の `input` が求める）。`PressedKeys`（OS 上で押されているキーの一覧） | F1 の `Key`・`KeyEvent`・`KeyboardLayout`・`CapsLock`。KEY-R-2, KEY-R-4, KEY-INV-16 |
-| | `KeyState`（修飾キーの追跡・押下中の通常キー・`SuppressedKeys` を持つ）：`recognize(&mut self, KeyEvent) -> Option<KeyAction>`、`on_mouse(&mut self) -> bool`（修飾キー単独の項目を消すべきか）、`held_modifiers(&self) -> ModifierSet`、`resync(&mut self, &PressedKeys) -> Vec<KeyAction>`（離したとみなしたキーの離し）、`stop(&mut self)` | F1 の `recognize`・`on_mouse`・`held_modifiers`・`resync`・`stop`。KEY-R-2, KEY-R-4〜KEY-R-12, KEY-R-15, KEY-R-18, KEY-R-19, KEY-INV-3, KEY-INV-5〜KEY-INV-9, KEY-INV-11, KEY-INV-14 |
-| | `KeyStroke`（`main_key`・`is_modifier_only`・`counts_hold`）、`KeyAction`、`label(&KeyStroke, Option<HoldSeconds>) -> String` | F1 の `KeyStroke`・`KeyAction`・`label`。KEY-R-1, KEY-R-14, KEY-INV-4 |
+| `display` | `DisplayList<T>`：`new(capacity: NonZeroUsize, Timing)`、`push_held(T, now)`・`push_released(T, now)`（消え終えた項目を除いてから、上限なら最も古い項目を押し出して足す）、`release_held(now, is_target)`、`replace_held(is_target, T)`、`remove_held(is_target)`、`remove_newest_held(is_target)`（同時押しのまとめる先を消す）、`held() -> impl Iterator<Item = &T>`（押下中の項目を古い順に）、`rehold_newest(is_target, T, now) -> Option<T>`（当たる最も新しい項目を置き換えて押下中に戻す。なければ `T` を返す）、`prune(now)`、`clear()`、`visible(now) -> impl Iterator<Item = Visible { item, opacity, released_at }>`、`next_deadline(now) -> Option<Millis>`。`Timing::new(display, fade)`。項目は ID ではなく、項目を選ぶ関数（`is_target`）で指す。上限は実行時の値 | F1 の `DisplayList`・`push`・`apply`・`tick`、F2 の `LabelPhase`。OV-R-3, KEY-R-3, KEY-R-12, KEY-R-13, KEY-R-20, KEY-R-21, KEY-R-22, KEY-INV-1, KEY-INV-10, KEY-INV-17, MOU-R-4, MOU-R-14, MOU-R-15, MOU-INV-8, MOU-INV-10, Q-APR-9 |
+| `key`（F1） | `Key`、`MainKey`、`NamedKey`、`FunctionKey`、`Side`。`KeyEvent::down(key, plain: Option<char>, shifted: Option<char>)`・`KeyEvent::up(key)`（`plain`・`shifted` は押した瞬間の配列・Caps Lock で、Shift なし・ありで入力される文字。Shell の `input` が求め、どちらを使うかは項目の修飾キーで `key` が選ぶ。同時押しのまとめと残ったキーの項目で Shift の有無が押した後に変わるため）。`PressedKeys`（OS 上で押されているキーの一覧） | F1 の `Key`・`KeyEvent`・`KeyboardLayout`・`CapsLock`。KEY-R-2, KEY-R-4, KEY-INV-16 |
+| | `KeyState`（修飾キーの追跡・押下中の通常キー〔押した順〕・`SuppressedKeys`・`LeftoverWait` を持つ）：`recognize(&mut self, KeyEvent, now, &Shown) -> Option<KeyAction>`、`settle_leftover(&mut self, now, threshold) -> Option<KeyAction>`（待ちの起点からしきい値が経っていれば残ったキーの `Add`）、`leftover_deadline(&self, threshold) -> Option<Millis>`、`on_mouse(&mut self) -> bool`（修飾キー単独の項目を消すべきか。修飾キーを伴えば残ったキーの待ちをやめる）、`held_modifiers(&self) -> ModifierSet`、`resync(&mut self, &PressedKeys) -> Vec<KeyAction>`（離したとみなしたキーの離し。待ちはやめる）、`stop(&mut self)`。`Shown::new(held, merge_target)`（`key_flow` が表示列から作る、押下中の F1 の項目と `merge_target` の結果。`key` は `display` に依存しないため） | F1 の `recognize`・`settle_leftover`・`on_mouse`・`held_modifiers`・`resync`・`stop`・`LeftoverWait`。KEY-R-2, KEY-R-4〜KEY-R-12, KEY-R-15, KEY-R-18, KEY-R-19, KEY-R-21, KEY-R-22, KEY-INV-3, KEY-INV-5〜KEY-INV-9, KEY-INV-11, KEY-INV-14, KEY-INV-18〜KEY-INV-20 |
+| | `KeyStroke`（`is_modifier_only`。内部は `Combo` ｜ `ModifierOnly` ｜ `Char` ｜ `Chord`）、`KeyAction`（`Add(KeyStroke, 起点)` ｜ `Replace` ｜ `Merge` ｜ `Release(Released)` ｜ `ReleaseModifierOnly`）、`Released::ends(&KeyStroke) -> bool`（離したキーを含む、通常キーを含む項目か）、`label(&KeyStroke, Option<HoldSeconds>) -> String` | F1 の `KeyStroke`・`KeyAction`・`label`。KEY-R-1, KEY-R-14, KEY-R-21, KEY-R-22, KEY-INV-4, KEY-INV-19 |
 | `mouse`（F2） | `MouseState`（押下を受け取ったボタンと、ダブルクリックの 1 回目の記録 `PendingClick`）：`apply(&mut self, MouseInput, ModifierSet, DoubleClickSpec, at) -> Option<MouseAction>`（`Press` ｜ `Double` ｜ `Turn` ｜ `Release`）、`resync(&mut self, &PressedButtons) -> Vec<MouseButton>`（離したとみなしたボタン）、`forget_click(&mut self)`（取りこぼしたときに 1 回目の記録を捨てる）、`stop(&mut self)`。押し出されたラベルの扱いは、`Double` を表示列の `rehold_newest` に渡し、なければ足すことで実現する | F2 の `apply`・`push_out`・`MouseDisplayState`。MOU-R-2, MOU-R-5, MOU-R-6, MOU-R-10, MOU-R-11, MOU-R-13, MOU-R-15, MOU-R-16, MOU-INV-1〜MOU-INV-3, MOU-INV-6, MOU-INV-9, MOU-INV-11, MOU-INV-12 |
 | | `MouseInput`、`MouseButton`、`WheelDirection`、`Point`、`DoubleClickSpec`、`PressedButtons`、`MouseLabel`、`label_text(&MouseLabel) -> String`。ダブルクリックにまとめるボタンは内部の `DoubleButton`（左・右・中）で、X1・X2 はまとめない（Q-MOU-13 の暫定） | F2 の型と `label_text`。MOU-R-1, MOU-R-12, MOU-R-16 |
 | `control`（F3） | 反復 2：`AppState`：`toggle_pause(&mut self)`、`is_paused(&self) -> bool`。終了の確認の状態は持たない（Shell の `exit_confirm`。ADR-0010）。設定ウィンドウの開閉（同時に 1 つ、二重起動で開く）をここに持たせるかは、反復 3 で設定ウィンドウを作るときに決める（14 節） | F3 の `一時停止する`・`再開する`・`表示停止かを返す`。APP-R-5〜APP-R-8, APP-INV-3, APP-INV-4, APP-INV-15 |
@@ -237,14 +237,14 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 
 | Event | 呼ぶ流れ | 流れがすること |
 |---|---|---|
-| `Key` | `key_flow`（R3 では先に `privacy_flow`） | R3 では `privacy_flow` がホットキーに当たる入力かを `privacy::is_hotkey` で調べ、当たれば捨てると返し、`engine` は `key_flow` を呼ばない（PRV-INV-5）。`key_flow` は、表示停止中は捨てる（OV-R-2）。押下の取り直し待ち（`ResyncState::Awaiting`）の間は、押下（オートリピートを含む）も離しも捨て、`key::recognize` を呼ばない（OV-R-7、KEY-R-18。下の `Pressed` と `stop_flow`）。それ以外は `key::recognize` の `KeyAction` を表示列に反映する。R2 でまとめが有効なら `grouping::feed` の確定結果を表示列に渡す（分岐はここ 1 か所） |
+| `Key` | `key_flow`（R3 では先に `privacy_flow`） | R3 では `privacy_flow` がホットキーに当たる入力かを `privacy::is_hotkey` で調べ、当たれば捨てると返し、`engine` は `key_flow` を呼ばない（PRV-INV-5）。`key_flow` は、表示停止中は捨てる（OV-R-2）。押下の取り直し待ち（`ResyncState::Awaiting`）の間は、押下（オートリピートを含む）も離しも捨て、`key::recognize` を呼ばない（OV-R-7、KEY-R-18。下の `Pressed` と `stop_flow`）。それ以外は、先に `key::settle_leftover` で時間の経った残ったキーの項目を足し（KEY-R-22）、表示列の押下中の F1 の項目と、通常キーを含む長押し中の項目のうち最も新しいもの（`merge_target`。KEY-R-21、Q-KEY-18 の暫定）を `Shown` にして `key::recognize` に渡し、その `KeyAction` を表示列に反映する（`Merge` はまとめる先を `remove_newest_held` で消してから足す）。長押しのしきい値は `item::HOLD_THRESHOLD` の 1 か所に置き、秒数・まとめ・残ったキーに使う（Q-KEY-19 の暫定）。R2 でまとめが有効なら `grouping::feed` の確定結果を表示列に渡す（分岐はここ 1 か所） |
 | `Mouse` | `mouse_flow` | 表示停止中は捨てる（OV-R-2）。押下の取り直し待ちの間は、ボタンの押下も離しも捨て、`mouse::apply` を呼ばない（OV-R-7、MOU-R-13）。ホイールは押し続けるものではないので通す。それ以外は `key::on_mouse` で修飾キー単独の項目を消してから（KEY-R-10）、`key::held_modifiers` を添えて `mouse::apply` を呼び、表示列に反映する（Q-MOU-14）。ダブルクリック（`MouseAction::Double`）は表示列の `rehold_newest` で 1 回目のラベルを同じ位置で置き換え、押し出されてもうなければ足す（MOU-R-15、MOU-R-16、MOU-INV-11） |
 | `Pressed` | `stop_flow`、続けて `key_flow`・`mouse_flow` | 起動・表示停止の解除・取りこぼしのときの押下の取り直し（OV-R-7、KEY-R-18、MOU-R-13。ADR-0006）。まず `stop_flow` が一覧を使うかを決める：取り直し待ちでなければ捨てる。表示停止中なら捨てる（OV-R-2）。一覧を作った時刻（`now`）が `ResyncState` の `since`（最後に待ちに入った時刻）より前なら、前の待ちのときに頼んだ古い一覧なので捨てる。それ以外は使うと返し、`ResyncState` を `Synced` にする（取り直し待ちを終える）。使うときだけ `engine` が `key_flow`・`mouse_flow` を呼び、`key::resync(&PressedKeys)`・`mouse::resync(&PressedButtons)` で追跡を OS の状態に合わせる：追跡していて一覧にないものは離したとみなして項目を一覧の時刻で離し、一覧にあって追跡していないものは `SuppressedKeys`（ボタンは `Released` のまま）にする。表示中の項目は消さない |
 | `InputLost` | `stop_flow` | 表示停止中は何もしない（追跡は表示停止に入ったときに空になり、解除のときに取り直す）。それ以外は `mouse::forget_click` でダブルクリックの 1 回目の記録を捨て（取りこぼしをまたいでまとめない。MOU-R-16）、`ResyncState` を `Awaiting { since: now }` にして `Effect::RequestPressedSnapshot` を返す（ADR-0006 の 5） |
 | `Ui` | `control_flow`、`settings_flow`（未） | `control_flow` は一時停止を切り替える（APP-R-5〜APP-R-7。反復 2 はこれだけ）。設定ウィンドウの開閉を `Engine` に持たせるかは反復 3 で決める。`Draft` の編集・プレビュー・保存は `settings_flow`（APR-R-18〜APR-R-21, APR-R-27, APR-INV-6） |
 | `SaveDone`（未） | `settings_flow` | 成功なら `EffectiveSettings` にし、失敗なら `Draft` を残して知らせる（APR-R-19, APR-R-20） |
 | `System` | `mouse_flow`、`settings_flow`（未） | `mouse_flow` は `Engine` が持つ `DoubleClickSpec` を差し替え、次のクリックから `mouse::apply` に渡す（MOU-R-16）。`settings_flow` は `Engine` が持つ `MonitorLayout` を差し替える。これは位置調整のドラッグを `placement_from_drag` で `Placement` にするときに使い（APR-R-9, APR-R-10）、位置調整中に表示先モニタが外れたら調整を取り消す（APR-R-7）。F4 で `Effect::Redraw` を返すようにする |
-| `Tick` | （反復 2 は `engine` が表示列の `prune` を呼ぶだけ） | 消え終えた項目を表示列から除き、`Effect::Redraw` を返す（OV-R-3、KEY-R-17）。R2 でまとめの確定待ちを進める流れを足すときに、表示列の時間を進める処理も流れへ移す（14 節） |
+| `Tick` | `key_flow`（反復 3。続けて `engine` が表示列の `prune` を呼ぶ） | `key_flow::tick` が `key::settle_leftover` で時間の経った残ったキーの項目を足す（KEY-R-22）。消え終えた項目を表示列から除き、`Effect::Redraw` を返す（OV-R-3、KEY-R-17）。R2 でまとめの確定待ちを進める流れを足すときに、表示列の時間を進める処理も流れへ移す（14 節） |
 | `Hotkey`（R3） | `privacy_flow` | `HiddenState::toggle_manual` で手動非表示を切り替える（PRV-R-1） |
 | `HotkeyRegistered`（R3） | `privacy_flow` | 登録の結果でホットキーの登録状態（`HotkeyRegistration`）を更新する。起動時の失敗は `未登録` にして知らせ（PRV-R-26）、変更の失敗は今の登録を保つ（PRV-R-18, PRV-INV-9） |
 | `Focus`（R3） | `privacy_flow` | `HiddenState::on_focus` で自動非表示を決め直す（PRV-R-7, PRV-R-12） |
@@ -331,7 +331,8 @@ sequenceDiagram
 
 | 期限 | 要件 |
 |---|---|
-| 長押しの秒数を出し始める時刻と、その後の 0.1 秒ごとの更新（押下中の項目があるときだけ） | OV-R-5, KEY-R-11 |
+| 長押しの秒数を出し始める時刻と、その後の 0.1 秒ごとの更新（押下中の項目があるときだけ。修飾キー単独の項目を含む） | OV-R-5, KEY-R-11 |
+| 残ったキーの項目を足す時刻（残ったキーの待ちの起点 + しきい値。`key::leftover_deadline`） | KEY-R-22 |
 | 表示時間の終わり（フェードの始まり） | OV-R-3, OV-R-4, APR-R-15 |
 | フェード中の描画の間隔（フェード中の項目があるときだけ） | APR-R-15, APR-R-16 |
 | まとめの確定待ちの終わり（R2） | GRP-R-3, GRP-R-8 |
@@ -401,7 +402,8 @@ sequenceDiagram
 | Q-APR-9・Q-KEY-14（同時表示数と、横での上限） | `DisplayList` の上限（実行時の値）と、`Settings` の項目 |
 | Q-APR-11（一時停止中のプレビュー） | `settings_flow` と `frame`（表示停止中の扱い） |
 | Q-APR-14〜Q-APR-17（横の見せ方・向き・幅） | `appearance::arrange` と `overlay` の描き方 |
-| Q-KEY-5・Q-KEY-6・Q-KEY-13 | `key` の中 |
+| Q-KEY-5・Q-KEY-6・Q-KEY-15〜Q-KEY-17 | `key` の中 |
+| Q-KEY-18（まとめる先）・Q-KEY-19（まとめと残ったキーのしきい値） | `key_flow` の `merge_target` と `item::HOLD_THRESHOLD`（F4 で設定値にする） |
 | Q-KEY-7（日本語キーボードの表記） | `key::label` の表 |
 | Q-KEY-8・Q-MOU-10（離す通知の取りこぼし） | `input`（OS の押下状態の読み取り）と、`Event::Pressed` を受ける `key_flow`・`mouse_flow` |
 | Q-KEY-11（文字を決める配列） | `input` の文字の解決（`KeyEvent.ch`） |
@@ -476,6 +478,7 @@ sequenceDiagram
 |---|---|
 | 1 | 3 クレートの骨組みと検査（10 節）。F1 のキーの表示と F2 のクリックの表示の中心。入力スレッド（ADR-0004、ADR-0006）、オーバーレイ（ADR-0005）、トレイのアイコンとメニュー、マニフェストの埋め込み（ADR-0007） |
 | 2 | 長押しの秒数（OV-R-5）、ダブルクリック（MOU-R-16）、トレイからの一時停止・再開（APP-R-5〜APP-R-8）、取りこぼしの取り直し（`Event::InputLost`。ADR-0006 の 5）、二重起動の判定と知らせ（ADR-0009）、終了の確認（ADR-0010）、サインアウト・シャットダウンでの片付け（APP-R-16） |
+| 3 | F1 の長押しと同時押しのルール（反復 2 の後の決定）：修飾キー単独の長押しの秒数（Q-KEY-13）、長押し中の項目への同時押しのまとめ（KEY-R-21）、組み合わせの一部を離したときの残ったキーの項目（KEY-R-22。`LeftoverWait` と、その期限による `Tick`） |
 
 ### 14.2 まだ作っていないもの（R1）
 
@@ -492,7 +495,7 @@ F4（`appearance`・`settings_doc`・`flows::settings_flow`・`settings_file`・
 | 二重起動の知らせを受けた後 | 設定ウィンドウを開く（APP-R-4）。`Event::SecondInstance` にして `Engine` に渡す案 | `Event::SecondInstance` を作らず、`event_loop` が `already_running::show` でメッセージボックスを出す（反復 2 で当初のバルーン通知から替えた。Q-APP-11） | 設定ウィンドウがまだない。`Engine` に渡すか、Shell が設定ウィンドウを開くだけにするかは、設定ウィンドウの開閉の状態をどこに持つかで決まる | 反復 3。設定ウィンドウを開く形にするときに決め、`already_running` を消す |
 | トレイの見た目 | `Effect::SetTray(TrayLook)` | `Effect::SetTray` を作らず、`event_loop` が一時停止の切り替えの後に `Engine::is_paused` から `tray::Look` を決めて `set_look` を呼ぶ | 一時停止の入口がトレイの 1 つだけで、状態は `Engine` の 1 か所にある。`Effect` を足す理由がまだない | 反復 3。設定ウィンドウにも一時停止の表示が入るときに、`Effect` にするかを決める |
 | `control::AppState` | 一時停止・設定ウィンドウの開閉を持つ（終了の確認は ADR-0010 で Shell へ移した） | 一時停止だけ（`toggle_pause`・`is_paused`） | 設定ウィンドウがまだない | 反復 3 |
-| `Tick` の処理 | 各流れが時間を進める | `engine` が表示列の `prune` を直接呼ぶ | 進めるものが表示列だけで、流れを作る理由がまだない | R2（まとめの確定待ちを進める流れを足すとき） |
+| `Tick` の処理 | 各流れが時間を進める | `key_flow::tick` が残ったキーの待ちを進め（反復 3）、表示列の `prune` は `engine` が直接呼ぶ | 表示列の時間を進める流れを作る理由がまだない | R2（まとめの確定待ちを進める流れを足すとき） |
 
 ### 14.4 実装に合わせて本文を直したもの（暫定ではない）
 
@@ -507,4 +510,5 @@ F4（`appearance`・`settings_doc`・`flows::settings_flow`・`settings_file`・
 | `tray::create(main, message)`・`set_look`、トレイのウィンドウが受けた操作とブロードキャストを `Notice` にしてメインのウィンドウへポストする | `tray` が `event_loop` を呼ばずに済み（6 節）、何をするかは `event_loop` が決める | 5.3・6 節 |
 | 終了の確認は `exit_confirm::ask()`（所有者のないモーダルのタスクダイアログ） | ADR-0010 | 4・5.2・5.3 節 |
 | 表示列の項目を ID ではなく選ぶ関数で指し、ダブルクリックの置き換えは `rehold_newest` で行う。`mouse` は `display` に依存しない | ID を配って覚えておく状態が要らない | 5.1・5.2・6 節 |
+| `KeyEvent::down` は Shift なし・ありの両方の文字を持ち、どちらを使うかは `key` が項目の修飾キーで選ぶ。入力スレッドは自分で Shift の押下を追わない（ADR-0004 の 8 の「入力スレッドが受けた左右 Shift」は使わなくなった） | 同時押しのまとめ（「a」に Shift を足して「A」）と残ったキーの項目（Shift を離して「a」）で、押した後に Shift の有無が変わる（KEY-R-21, KEY-R-22） | 5.1 節。ADR-0004 の 8 の記述は未修正 |
 | ダブルクリックにまとめるボタンは左・右・中だけ（内部の `DoubleButton`。X1・X2 はまとめない） | X1・X2 のダブルクリックの表記が決まっていない（Q-MOU-13 の暫定） | 5.1 節 |

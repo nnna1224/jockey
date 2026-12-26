@@ -111,6 +111,25 @@ impl<T> DisplayList<T> {
             .retain(|entry| !(entry.phase == Phase::Held && is_target(&entry.item)));
     }
 
+    /// 押下中で `is_target` に当たる最も新しい項目を消す（KEY-R-21 のまとめる先）。
+    pub fn remove_newest_held(&mut self, is_target: impl Fn(&T) -> bool) {
+        if let Some(at) = self
+            .entries
+            .iter()
+            .rposition(|entry| entry.phase == Phase::Held && is_target(&entry.item))
+        {
+            self.entries.remove(at);
+        }
+    }
+
+    /// 押下中の項目を古い順に返す（KEY-R-21, KEY-R-22）。
+    pub fn held(&self) -> impl Iterator<Item = &T> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.phase == Phase::Held)
+            .map(|entry| &entry.item)
+    }
+
     /// `is_target` に当たる最も新しい項目の中身を置き換えて押下中に戻す。位置は変えない。
     /// 当たる項目がなければ `item` を返す（MOU-R-16 のダブルクリックへの置き換え）。
     pub fn rehold_newest(
@@ -279,6 +298,17 @@ mod tests {
         assert_eq!(shown(&list, 0), [('a', 1.0), ('b', 1.0)]);
         list.remove_held(|_| true);
         assert_eq!(shown(&list, 0), [('a', 1.0)]);
+    }
+
+    #[test]
+    fn key_r_21_remove_newest_held_and_held_skip_released_items() {
+        let mut list = list(5);
+        list.push_held('a', at(0));
+        list.push_held('a', at(0));
+        list.push_released('a', at(0));
+        list.remove_newest_held(|c| *c == 'a');
+        assert_eq!(shown(&list, 0), [('a', 1.0), ('a', 1.0)]);
+        assert_eq!(list.held().count(), 1);
     }
 
     #[test]

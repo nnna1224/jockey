@@ -171,10 +171,22 @@ impl ModifierSet {
         self.0 == 0
     }
 
+    pub(crate) const fn contains(self, modifier: Modifier) -> bool {
+        self.0 & modifier.bit() != 0
+    }
+
+    pub(crate) const fn without(self, modifier: Modifier) -> Self {
+        Self(self.0 & !modifier.bit())
+    }
+
+    pub(crate) const fn intersects(self, other: ModifierSet) -> bool {
+        self.0 & other.0 != 0
+    }
+
     fn names(self) -> impl Iterator<Item = &'static str> {
         Modifier::IN_ORDER
             .into_iter()
-            .filter(move |m| self.0 & m.bit() != 0)
+            .filter(move |m| self.contains(*m))
             .map(Modifier::name)
     }
 }

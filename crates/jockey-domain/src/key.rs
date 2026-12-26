@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::shared::{HoldSeconds, Modifier, ModifierSet, combo_label};
+use crate::shared::{HoldSeconds, Millis, Modifier, ModifierSet, Span, combo_label};
 
 /// 左右の修飾キーを物理キーとして見分ける（KEY-R-19 の「左右どちらかを押していれば押されている」のため）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -120,7 +120,26 @@ impl NamedKey {
     }
 }
 
-/// 1 回のキー入力。押下だけが入力される文字 `ch` を持つ（KEY-R-2, KEY-INV-16。`ch` は Shell が求める）。
+/// 文字キーを押した瞬間の配列と Caps Lock で入力される文字。Shift なし・ありの両方を持ち、項目の
+/// 修飾キーで選ぶ（KEY-R-2, KEY-R-4, KEY-INV-16。同時押しのまとめと残ったキーの項目で Shift が変わる：
+/// KEY-R-21, KEY-R-22）。
+#[derive(Clone, Copy, Debug)]
+struct Typed {
+    plain: Option<char>,
+    shifted: Option<char>,
+}
+
+impl Typed {
+    fn under(self, modifiers: ModifierSet) -> Option<char> {
+        if modifiers.contains(Modifier::Shift) {
+            self.shifted
+        } else {
+            self.plain
+        }
+    }
+}
+
+/// 1 回のキー入力。押下だけが入力される文字を持つ（Shell が求める）。
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEvent {
     key: Key,
@@ -129,15 +148,16 @@ pub struct KeyEvent {
 
 #[derive(Clone, Copy, Debug)]
 enum Edge {
-    Down { ch: Option<char> },
+    Down(Typed),
     Up,
 }
 
 impl KeyEvent {
-    pub fn down(key: Key, ch: Option<char>) -> Self {
+    /// 押下。`plain`・`shifted` は Shift なし・ありで入力される文字（文字キー以外と、決まらないときは `None`）。
+    pub fn down(key: Key, plain: Option<char>, shifted: Option<char>) -> Self {
         Self {
             key,
-            edge: Edge::Down { ch },
+            edge: Edge::Down(Typed { plain, shifted }),
         }
     }
 
@@ -159,7 +179,7 @@ impl FromIterator<Key> for PressedKeys {
     }
 }
 
-/// 表示の単位。`recognize` でだけ作るので KEY-INV-3 を破る値はない。
+/// 表示の単位。`KeyState` でだけ作るので KEY-INV-3 を破る値はない。
 #[derive(Debug)]
 pub struct KeyStroke(Stroke);
 
@@ -169,27 +189,31 @@ enum Stroke {
     Combo(ModifierSet, MainKey),
     /// 空でない修飾キーの集合。
     ModifierOnly(ModifierSet),
-    /// 入力される文字。離したときに項目を探すため、キーも持つ。
-    Char(char, MainKey),
+    /// 入力される文字。修飾キー（空か Shift だけ）とキーは、押下中かを決めるために持つ（KEY-R-22）。
+    Char(char, ModifierSet, MainKey),
+    /// 同時押しでまとめた、通常キーが 2 つ以上の項目。通常キーは押した順で、キー名で表す（KEY-R-21、Q-KEY-15）。
+    Chord(ModifierSet, Vec<MainKey>),
 }
 
 impl KeyStroke {
-    /// 修飾キーなし、または Shift だけを伴う文字キーは入力される文字、それ以外はキー名
-    /// （KEY-R-2, KEY-R-4, KEY-INV-3）。文字が決まらないキーはキー名（Q-KEY-11 の暫定）。
-    fn new(modifiers: ModifierSet, key: MainKey, ch: Option<char>) -> Self {
-        let types_char =
-            modifiers.is_empty() || modifiers == ModifierSet::EMPTY.with(Modifier::Shift);
-        Self(match (key, ch) {
-            (MainKey::Character(_), Some(ch)) if types_char => Stroke::Char(ch, key),
-            _ => Stroke::Combo(modifiers, key),
+    /// 修飾キーと押した順の通常キーの項目（KEY-R-2, KEY-R-4, KEY-R-8, KEY-R-21, KEY-R-22, KEY-INV-3）。
+    /// 通常キーがなければ修飾キー単独（呼ぶ側は修飾キーを空にしない）。
+    fn of(modifiers: ModifierSet, mains: &[HeldMain]) -> Self {
+        Self(match mains {
+            [] => Stroke::ModifierOnly(modifiers),
+            [main] => single(modifiers, main.key, main.typed.under(modifiers)),
+            _ => Stroke::Chord(modifiers, mains.iter().map(|main| main.key).collect()),
         })
     }
 
-    /// 通常キーを含む項目なら、その通常キー。
-    pub fn main_key(&self) -> Option<MainKey> {
-        match self.0 {
-            Stroke::Combo(_, key) | Stroke::Char(_, key) => Some(key),
-            Stroke::ModifierOnly(_) => None,
+    /// 項目のキー：修飾キーと、押した順の通常キー。
+    fn keys(&self) -> (ModifierSet, &[MainKey]) {
+        match &self.0 {
+            Stroke::ModifierOnly(modifiers) => (*modifiers, &[]),
+            Stroke::Combo(modifiers, key) | Stroke::Char(_, modifiers, key) => {
+                (*modifiers, core::slice::from_ref(key))
+            }
+            Stroke::Chord(modifiers, keys) => (*modifiers, keys),
         }
     }
 
@@ -197,19 +221,34 @@ impl KeyStroke {
         matches!(self.0, Stroke::ModifierOnly(_))
     }
 
-    /// 長押しの秒数を添える項目か。通常キーを含む項目だけ（KEY-INV-15。修飾キー単独は Q-KEY-13 の暫定で添えない）。
-    pub fn counts_hold(&self) -> bool {
-        !self.is_modifier_only()
+    /// `modifiers` か `mains` のどれかを項目のキーに含むか（KEY-R-22 の「他の押下中の項目に含まれる」）。
+    fn shares(&self, modifiers: ModifierSet, mains: &[MainKey]) -> bool {
+        let (own_modifiers, own_mains) = self.keys();
+        own_modifiers.intersects(modifiers) || own_mains.iter().any(|key| mains.contains(key))
+    }
+}
+
+/// 通常キーが 1 つの項目。修飾キーなし、または Shift だけを伴う文字キーは入力される文字、それ以外はキー名
+/// （KEY-R-2, KEY-R-4, KEY-INV-3）。文字が決まらないキーはキー名（Q-KEY-11 の暫定）。
+fn single(modifiers: ModifierSet, key: MainKey, ch: Option<char>) -> Stroke {
+    let types_char = modifiers.is_empty() || modifiers == ModifierSet::EMPTY.with(Modifier::Shift);
+    match (key, ch) {
+        (MainKey::Character(_), Some(ch)) if types_char => Stroke::Char(ch, modifiers, key),
+        _ => Stroke::Combo(modifiers, key),
     }
 }
 
 /// 項目の表記。長押しの秒数は項目の後ろに添える（「→ 1.2秒」。KEY-R-1, KEY-R-2, KEY-R-4, KEY-R-5,
-/// KEY-R-11, KEY-R-14, KEY-R-19, KEY-INV-4）。秒数を添えるかは呼ぶ側が `KeyStroke::counts_hold` で決める。
+/// KEY-R-11, KEY-R-14, KEY-R-19, KEY-R-21, KEY-INV-4）。
 pub fn label(stroke: &KeyStroke, hold: Option<HoldSeconds>) -> String {
-    let base = match stroke.0 {
-        Stroke::Char(ch, _) => ch.to_string(),
-        Stroke::ModifierOnly(modifiers) => combo_label(modifiers, None),
-        Stroke::Combo(modifiers, key) => combo_label(modifiers, Some(&key.name())),
+    let base = match &stroke.0 {
+        Stroke::Char(ch, ..) => ch.to_string(),
+        Stroke::ModifierOnly(modifiers) => combo_label(*modifiers, None),
+        Stroke::Combo(modifiers, key) => combo_label(*modifiers, Some(&key.name())),
+        Stroke::Chord(modifiers, keys) => {
+            let names: Vec<String> = keys.iter().map(|key| key.name()).collect();
+            combo_label(*modifiers, Some(&names.join(" + ")))
+        }
     };
     match hold {
         Some(hold) => format!("{base} {}", hold.text()),
@@ -217,17 +256,57 @@ pub fn label(stroke: &KeyStroke, hold: Option<HoldSeconds>) -> String {
     }
 }
 
-/// `recognize` が表示列に求める変化。
+/// 離したキー。修飾キーは左右とも離したときだけ（KEY-R-19）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Modifier(Modifier),
+    Main(MainKey),
+}
+
+/// 離して押されていなくなったキー（`KeyAction::Release`）。
+#[derive(Debug)]
+pub struct Released(Part);
+
+impl Released {
+    /// このキーを含む、通常キーを含む項目か。その項目は押下中でなくなる（KEY-R-12, KEY-R-22, KEY-INV-19）。
+    pub fn ends(&self, stroke: &KeyStroke) -> bool {
+        let (modifiers, mains) = stroke.keys();
+        !mains.is_empty()
+            && match self.0 {
+                Part::Modifier(modifier) => modifiers.contains(modifier),
+                Part::Main(key) => mains.contains(&key),
+            }
+    }
+}
+
+/// `KeyState` が表示列に求める変化。
 #[derive(Debug)]
 pub enum KeyAction {
-    /// 押下中の項目を足す（KEY-R-1, KEY-R-4, KEY-R-8）。
-    Add(KeyStroke),
+    /// 押下中の項目を足す。時刻は長押しの秒数の起点（KEY-R-1, KEY-R-4, KEY-R-8, KEY-R-11, KEY-R-22）。
+    Add(KeyStroke, Millis),
     /// 押下中の修飾キー単独の項目を置き換える（KEY-R-8, KEY-R-9）。
     Replace(KeyStroke),
-    /// その通常キーの項目を離す（KEY-R-12）。
-    Release(MainKey),
-    /// 修飾キー単独の項目を離す（KEY-R-12）。
+    /// まとめる先（`Shown` の `merge_target`）を消し、まとめた項目を最後に足す（KEY-R-21）。
+    Merge(KeyStroke),
+    /// `Released::ends` に当たる押下中の項目を離す（KEY-R-12, KEY-R-22）。
+    Release(Released),
+    /// 修飾キー単独の項目を離す（KEY-R-9, KEY-R-12）。
     ReleaseModifierOnly,
+}
+
+/// 表示列から読んだ、F1 が判断に使う項目。`key_flow` が作る。
+#[derive(Debug)]
+pub struct Shown<'a> {
+    held: Vec<&'a KeyStroke>,
+    merge_target: Option<&'a KeyStroke>,
+}
+
+impl<'a> Shown<'a> {
+    /// `held` は押下中の F1 の項目（古い順。KEY-R-22）、`merge_target` は通常キーを含む長押し中の項目のうち
+    /// 最も新しいもの（KEY-R-21、Q-KEY-18 の暫定）。
+    pub fn new(held: Vec<&'a KeyStroke>, merge_target: Option<&'a KeyStroke>) -> Self {
+        Self { held, merge_target }
+    }
 }
 
 /// 修飾キーの押下の追跡（key-display.md の状態遷移）。
@@ -245,25 +324,93 @@ enum Tracker {
     },
 }
 
-/// F1 の状態：修飾キーの追跡、押下中の通常キー、押下を受け取っていないキー。
+/// 押下を受け取って、まだ離していない通常キー（`HeldKeys` の 1 つ）。
+#[derive(Clone, Copy, Debug)]
+struct HeldMain {
+    key: MainKey,
+    typed: Typed,
+}
+
+/// 残ったキーの待ち（KEY-R-22 の `LeftoverWait`）。残ったキーは、押されている修飾キーと `mains`（押した順）。
+#[derive(Debug, Default)]
+enum Leftover {
+    #[default]
+    NoWait,
+    Waiting {
+        mains: Vec<MainKey>,
+        since: Millis,
+    },
+}
+
+/// F1 の状態：修飾キーの追跡、押下中の通常キー（押した順）、押下を受け取っていないキー、残ったキーの待ち。
 #[derive(Debug, Default)]
 pub struct KeyState {
     tracker: Tracker,
-    held_keys: BTreeSet<MainKey>,
+    held_keys: Vec<HeldMain>,
     suppressed: BTreeSet<Key>,
+    leftover: Leftover,
 }
 
 impl KeyState {
-    /// キー入力を認識する（KEY-R-2, KEY-R-4〜KEY-R-9, KEY-R-12, KEY-R-18, KEY-R-19）。
-    pub fn recognize(&mut self, event: KeyEvent) -> Option<KeyAction> {
+    /// キー入力を認識する（KEY-R-2, KEY-R-4〜KEY-R-9, KEY-R-12, KEY-R-18, KEY-R-19, KEY-R-21, KEY-R-22）。
+    pub fn recognize(
+        &mut self,
+        event: KeyEvent,
+        now: Millis,
+        shown: &Shown<'_>,
+    ) -> Option<KeyAction> {
         match event.edge {
-            Edge::Down { ch } => self.press(event.key, ch),
-            Edge::Up => self.release(event.key),
+            Edge::Down(typed) => self.press(event.key, typed, now, shown.merge_target),
+            Edge::Up => {
+                let action = self.release(event.key);
+                if let Some(KeyAction::Release(released)) = &action {
+                    self.follow_release(released, now, shown);
+                }
+                action
+            }
+        }
+    }
+
+    /// 待ちの起点からしきい値が経っていれば、残ったキーの項目を起点つきで返して待ちを抜ける。
+    /// 残ったキーが修飾キーだけなら修飾キーのみ押下中に移る（KEY-R-22, KEY-INV-20）。
+    pub fn settle_leftover(&mut self, now: Millis, threshold: Span) -> Option<KeyAction> {
+        if self
+            .leftover_deadline(threshold)
+            .is_none_or(|due| now < due)
+        {
+            return None;
+        }
+        let Leftover::Waiting { mains, since } = core::mem::take(&mut self.leftover) else {
+            return None;
+        };
+        let mains: Vec<HeldMain> = mains.into_iter().filter_map(|key| self.held(key)).collect();
+        let modifiers = self.held_modifiers();
+        if mains.is_empty() {
+            let Tracker::Combined { held } = core::mem::take(&mut self.tracker) else {
+                return None; // 待ちの間は修飾キーが押されていれば組み合わせ済み
+            };
+            self.tracker = Tracker::ModOnly {
+                held,
+                pressed: modifiers,
+            };
+        }
+        Some(KeyAction::Add(KeyStroke::of(modifiers, &mains), since))
+    }
+
+    /// 残ったキーの項目を足す時刻（KEY-R-22。`next_deadline` に入れる）。
+    pub fn leftover_deadline(&self, threshold: Span) -> Option<Millis> {
+        match self.leftover {
+            Leftover::Waiting { since, .. } => Some(since + threshold),
+            Leftover::NoWait => None,
         }
     }
 
     /// マウス操作がラベルを作る瞬間に呼ぶ。修飾キー単独の項目を消すべきなら `true`（KEY-R-10）。
+    /// 修飾キーを伴うなら残ったキーの待ちをやめる（KEY-R-22、Q-KEY-17 の暫定）。
     pub fn on_mouse(&mut self) -> bool {
+        if !self.held_modifiers().is_empty() {
+            self.leftover = Leftover::NoWait;
+        }
         self.combine()
     }
 
@@ -280,9 +427,11 @@ impl KeyState {
     /// 追跡を OS 上の押下の一覧に合わせる（OV-R-7、ADR-0006 の 5）。追跡していて一覧にないキーは
     /// 離したとみなし、その離しの `KeyAction` を返す。一覧にあって追跡していないキーは、離すまで
     /// 使わないキーにする（KEY-R-18、KEY-INV-6、KEY-INV-11）。追跡していて一覧にあるキーはそのまま。
+    /// 取りこぼしの間の押し続けは分からないので、残ったキーの待ちはやめる。
     pub fn resync(&mut self, pressed: &PressedKeys) -> Vec<KeyAction> {
         let tracked: BTreeSet<Key> = self.tracked().collect();
         self.suppressed = pressed.0.difference(&tracked).copied().collect();
+        self.leftover = Leftover::NoWait;
         // 追跡しているキーは使わないキーに入らない（`press` が入れない）ので、`release` は離しとして扱う
         tracked
             .difference(&pressed.0)
@@ -305,28 +454,50 @@ impl KeyState {
             .into_iter()
             .flatten()
             .map(|&(modifier, side)| Key::Modifier(modifier, side))
-            .chain(self.held_keys.iter().map(|&key| Key::Main(key)))
+            .chain(self.held_keys.iter().map(|held| Key::Main(held.key)))
     }
 
-    fn press(&mut self, key: Key, ch: Option<char>) -> Option<KeyAction> {
+    fn held(&self, key: MainKey) -> Option<HeldMain> {
+        self.held_keys.iter().find(|held| held.key == key).copied()
+    }
+
+    fn press(
+        &mut self,
+        key: Key,
+        typed: Typed,
+        now: Millis,
+        target: Option<&KeyStroke>,
+    ) -> Option<KeyAction> {
         if self.suppressed.contains(&key) {
             return None; // KEY-INV-6
         }
         match key {
-            Key::Modifier(modifier, side) => self.press_modifier(modifier, side),
-            Key::Main(main) => self.press_main(main, ch),
+            Key::Modifier(modifier, side) => self.press_modifier(modifier, side, now, target),
+            Key::Main(key) => self.press_main(HeldMain { key, typed }, now, target),
         }
     }
 
-    fn press_modifier(&mut self, modifier: Modifier, side: Side) -> Option<KeyAction> {
+    fn press_modifier(
+        &mut self,
+        modifier: Modifier,
+        side: Side,
+        now: Millis,
+        target: Option<&KeyStroke>,
+    ) -> Option<KeyAction> {
+        let waiting = matches!(self.leftover, Leftover::Waiting { .. });
         match &mut self.tracker {
             Tracker::Idle => {
-                let pressed = ModifierSet::EMPTY.with(modifier);
-                self.tracker = Tracker::ModOnly {
-                    held: BTreeSet::from([(modifier, side)]),
-                    pressed,
-                };
-                Some(KeyAction::Add(KeyStroke(Stroke::ModifierOnly(pressed))))
+                let held = BTreeSet::from([(modifier, side)]);
+                if target.is_none() && !waiting {
+                    let pressed = ModifierSet::EMPTY.with(modifier);
+                    self.tracker = Tracker::ModOnly { held, pressed };
+                    return Some(KeyAction::Add(
+                        KeyStroke(Stroke::ModifierOnly(pressed)),
+                        now,
+                    ));
+                }
+                // 長押し中の項目にまとめる（KEY-R-8, KEY-R-21）か、残ったキーに入れる（KEY-R-22）
+                self.tracker = Tracker::Combined { held };
             }
             Tracker::ModOnly { held, pressed } => {
                 // オートリピートと、すでに押している修飾キーの反対側は表記を変えない（KEY-INV-5, KEY-R-19）
@@ -335,25 +506,60 @@ impl KeyState {
                     return None;
                 }
                 *pressed = grown;
-                Some(KeyAction::Replace(KeyStroke(Stroke::ModifierOnly(grown))))
+                return Some(KeyAction::Replace(KeyStroke(Stroke::ModifierOnly(grown))));
             }
             Tracker::Combined { held } => {
-                held.insert((modifier, side)); // KEY-R-7
-                None
+                // オートリピートと反対側は何も変えない（KEY-INV-5, KEY-R-19）。足した修飾キーは次の組み合わせに入る（KEY-R-7）
+                let newly = !held.iter().any(|&(held, _)| held == modifier);
+                if !held.insert((modifier, side)) || !newly {
+                    return None;
+                }
             }
         }
+        if let Leftover::Waiting { since, .. } = &mut self.leftover {
+            *since = now; // 暫定、Q-KEY-6
+        }
+        target.map(|target| KeyAction::Merge(self.merged(target, Part::Modifier(modifier))))
     }
 
-    fn press_main(&mut self, key: MainKey, ch: Option<char>) -> Option<KeyAction> {
-        if !self.held_keys.insert(key) {
+    fn press_main(
+        &mut self,
+        main: HeldMain,
+        now: Millis,
+        target: Option<&KeyStroke>,
+    ) -> Option<KeyAction> {
+        if self.held(main.key).is_some() {
             return None; // オートリピート（KEY-INV-5）
         }
-        let stroke = KeyStroke::new(self.held_modifiers(), key, ch);
+        self.held_keys.push(main);
+        self.leftover = Leftover::NoWait; // KEY-R-22
+        // 修飾キー単独の項目が押下中なら、まとめずに置き換える（KEY-R-8, KEY-R-21）
+        let modifier_only = matches!(self.tracker, Tracker::ModOnly { .. });
+        if let Some(target) = target.filter(|_| !modifier_only) {
+            return Some(KeyAction::Merge(self.merged(target, Part::Main(main.key))));
+        }
+        let stroke = KeyStroke::of(self.held_modifiers(), &[main]);
         Some(if self.combine() {
             KeyAction::Replace(stroke)
         } else {
-            KeyAction::Add(stroke)
+            KeyAction::Add(stroke, now)
         })
+    }
+
+    /// まとめる先の項目のキーに `part` を足した項目。修飾キーの後に通常キーを押した順に並ぶ（KEY-R-21）。
+    fn merged(&self, target: &KeyStroke, part: Part) -> KeyStroke {
+        let (modifiers, mains) = target.keys();
+        let (modifiers, added) = match part {
+            Part::Modifier(modifier) => (modifiers.with(modifier), None),
+            Part::Main(key) => (modifiers, Some(key)),
+        };
+        let mains: Vec<HeldMain> = mains
+            .iter()
+            .copied()
+            .chain(added)
+            .filter_map(|key| self.held(key))
+            .collect();
+        KeyStroke::of(modifiers, &mains)
     }
 
     fn release(&mut self, key: Key) -> Option<KeyAction> {
@@ -361,25 +567,99 @@ impl KeyState {
             return None; // KEY-INV-6
         }
         match key {
-            Key::Main(main) => self
-                .held_keys
-                .remove(&main)
-                .then_some(KeyAction::Release(main)),
+            Key::Main(main) => {
+                let at = self.held_keys.iter().position(|held| held.key == main)?;
+                self.held_keys.remove(at);
+                Some(KeyAction::Release(Released(Part::Main(main))))
+            }
             Key::Modifier(modifier, side) => self.release_modifier(modifier, side),
         }
     }
 
-    /// すべての修飾キーを離したら待機に戻る。単独の項目を出していたときだけ離す（KEY-R-7, KEY-R-9, KEY-INV-7）。
+    /// 修飾キーを左右とも離したら、それを含む項目を離す。修飾キーのみ押下中なら、すべて離したときだけ
+    /// 単独の項目を離す。すべて離したら待機に戻る（KEY-R-7, KEY-R-9, KEY-R-19, KEY-R-22, KEY-INV-7）。
     fn release_modifier(&mut self, modifier: Modifier, side: Side) -> Option<KeyAction> {
         let (Tracker::ModOnly { held, .. } | Tracker::Combined { held }) = &mut self.tracker else {
             return None;
         };
-        if !held.remove(&(modifier, side)) || !held.is_empty() {
+        if !held.remove(&(modifier, side)) || held.iter().any(|&(held, _)| held == modifier) {
             return None;
         }
-        let was_modifier_only = matches!(self.tracker, Tracker::ModOnly { .. });
-        self.tracker = Tracker::Idle;
-        was_modifier_only.then_some(KeyAction::ReleaseModifierOnly)
+        let all_released = held.is_empty();
+        let modifier_only = matches!(self.tracker, Tracker::ModOnly { .. });
+        if all_released {
+            self.tracker = Tracker::Idle;
+        }
+        match (modifier_only, all_released) {
+            (false, _) => Some(KeyAction::Release(Released(Part::Modifier(modifier)))),
+            (true, true) => Some(KeyAction::ReleaseModifierOnly),
+            (true, false) => None,
+        }
+    }
+
+    /// 離したキーで残ったキーの待ちを始める、または待ちの残ったキーを減らす（KEY-R-22, KEY-INV-20）。
+    fn follow_release(&mut self, released: &Released, now: Millis, shown: &Shown<'_>) {
+        if let Some(next) = self.leftover_after(released, now, shown) {
+            self.leftover = next;
+            return;
+        }
+        let none_left = self.held_modifiers().is_empty();
+        let Leftover::Waiting { mains, since } = &mut self.leftover else {
+            return;
+        };
+        if let Part::Main(key) = released.0 {
+            if !mains.contains(&key) {
+                return; // 残ったキーではない
+            }
+            mains.retain(|&main| main != key);
+        }
+        if mains.is_empty() && none_left {
+            self.leftover = Leftover::NoWait;
+        } else {
+            *since = now; // 残ったキーの集まりが変わった（暫定、Q-KEY-6）
+        }
+    }
+
+    /// 押下中の項目のキーの一部を離して始まる待ち。止まる項目がない・残るキーがないなら `None`。
+    /// 残ったキーが他の押下中の項目に見えているなら待ちなし。修飾キーのみ押下中は当てはめない（Q-KEY-16）。
+    fn leftover_after(
+        &self,
+        released: &Released,
+        now: Millis,
+        shown: &Shown<'_>,
+    ) -> Option<Leftover> {
+        if matches!(self.tracker, Tracker::ModOnly { .. }) {
+            return None;
+        }
+        let ended = shown
+            .held
+            .iter()
+            .rev()
+            .find(|stroke| released.ends(stroke))?;
+        let (item_modifiers, item_mains) = ended.keys();
+        let mains: Vec<MainKey> = item_mains
+            .iter()
+            .copied()
+            .filter(|&key| released.0 != Part::Main(key))
+            .collect();
+        let rest_modifiers = match released.0 {
+            Part::Modifier(modifier) => item_modifiers.without(modifier),
+            Part::Main(_) => item_modifiers,
+        };
+        if mains.is_empty() && rest_modifiers.is_empty() {
+            return None;
+        }
+        let modifiers = self.held_modifiers();
+        let visible = shown
+            .held
+            .iter()
+            .filter(|stroke| !released.ends(stroke))
+            .any(|stroke| stroke.shares(modifiers, &mains));
+        Some(if visible {
+            Leftover::NoWait
+        } else {
+            Leftover::Waiting { mains, since: now }
+        })
     }
 
     /// 修飾キーのみ押下中なら組み合わせ済みに移り `true` を返す（KEY-R-8, KEY-R-10）。
@@ -406,10 +686,13 @@ mod tests {
         let key = MainKey::character('^');
         let shift = ModifierSet::EMPTY.with(Modifier::Shift);
         assert_eq!(
-            label(&KeyStroke::new(ModifierSet::EMPTY, key, None), None),
+            label(&KeyStroke(single(ModifierSet::EMPTY, key, None)), None),
             "^"
         );
-        assert_eq!(label(&KeyStroke::new(shift, key, None), None), "Shift + ^");
+        assert_eq!(
+            label(&KeyStroke(single(shift, key, None)), None),
+            "Shift + ^"
+        );
     }
 
     #[test]
@@ -417,7 +700,7 @@ mod tests {
         let ctrl = ModifierSet::EMPTY.with(Modifier::Ctrl);
         assert_eq!(
             label(
-                &KeyStroke::new(ctrl, MainKey::character('c'), Some('c')),
+                &KeyStroke(single(ctrl, MainKey::character('c'), Some('c'))),
                 None
             ),
             "Ctrl + C"
@@ -430,7 +713,7 @@ mod tests {
         assert_eq!(FunctionKey::new(25), None);
         let f24 = MainKey::Function(FunctionKey::new(24).unwrap());
         assert_eq!(
-            label(&KeyStroke::new(ModifierSet::EMPTY, f24, None), None),
+            label(&KeyStroke(single(ModifierSet::EMPTY, f24, None)), None),
             "F24"
         );
     }

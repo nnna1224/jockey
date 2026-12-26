@@ -3,12 +3,9 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use jockey_domain::display::{DisplayList, Visible};
-use jockey_domain::shared::{HoldSeconds, Millis, Span, hold_seconds, next_hold_change};
+use jockey_domain::shared::{HoldSeconds, Millis, hold_seconds, next_hold_change};
 
-use crate::item::Item;
-
-/// 長押しとみなして秒数を添え始めるまでの時間（OV-R-5。Q-6 の暫定で R1 の固定値）。
-const HOLD_THRESHOLD: Span = Span::from_ms(500);
+use crate::item::{HOLD_THRESHOLD, Item};
 
 /// 描く項目の列（古い順）。表示停止中は空（OV-R-2）。
 #[derive(Debug)]

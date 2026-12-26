@@ -1,13 +1,17 @@
 //! 表示列の中身（構成 5.2）。F1 の項目と F2 のラベルを同じ列に並べる（KEY-R-13, MOU-R-14）。
 
 use alloc::string::String;
-use jockey_domain::key::{self, KeyStroke, MainKey};
+use jockey_domain::key::{self, KeyStroke, Released};
 use jockey_domain::mouse::{self, MouseButton, MouseLabel};
-use jockey_domain::shared::{HoldSeconds, Millis};
+use jockey_domain::shared::{HoldSeconds, Millis, Span};
+
+/// 長押しとみなすまでの時間（OV-R-5。Q-6 の暫定で R1 の固定値）。秒数を添え始める時間で、同時押しを
+/// まとめる条件と残ったキーを項目にするまでの時間にも使う（KEY-R-11, KEY-R-21, KEY-R-22、Q-KEY-19 の暫定）。
+pub(crate) const HOLD_THRESHOLD: Span = Span::from_ms(500);
 
 #[derive(Debug)]
 pub(crate) enum Item {
-    /// `pressed_at` は長押しの秒数を数え始める時刻（KEY-R-11）。
+    /// `pressed_at` は長押しの秒数を数える起点（KEY-R-11）。
     Key {
         stroke: KeyStroke,
         pressed_at: Millis,
@@ -28,20 +32,33 @@ impl Item {
         }
     }
 
-    /// 長押しの秒数を数える項目なら、数え始める時刻（KEY-R-11、KEY-INV-15）。
+    /// F1 の項目なら、長押しの秒数を数える起点（KEY-R-11、KEY-INV-15。修飾キー単独を含む：Q-KEY-13）。
     pub(crate) fn hold_start(&self) -> Option<Millis> {
         match self {
-            Item::Key { stroke, pressed_at } if stroke.counts_hold() => Some(*pressed_at),
-            _ => None,
+            Item::Key { pressed_at, .. } => Some(*pressed_at),
+            Item::Mouse(_) => None,
         }
     }
 
-    pub(crate) fn is_key_item_of(&self, key: MainKey) -> bool {
-        matches!(self, Item::Key { stroke, .. } if stroke.main_key() == Some(key))
+    pub(crate) fn stroke(&self) -> Option<&KeyStroke> {
+        match self {
+            Item::Key { stroke, .. } => Some(stroke),
+            Item::Mouse(_) => None,
+        }
+    }
+
+    /// 通常キーを含み、起点からしきい値が経った F1 の項目か。押下中の項目に使う（KEY-R-21 のまとめる先）。
+    pub(crate) fn is_long_held_keys(&self, now: Millis) -> bool {
+        matches!(self, Item::Key { stroke, pressed_at }
+            if !stroke.is_modifier_only() && now.since(*pressed_at) >= HOLD_THRESHOLD)
+    }
+
+    pub(crate) fn is_ended_by(&self, released: &Released) -> bool {
+        self.stroke().is_some_and(|stroke| released.ends(stroke))
     }
 
     pub(crate) fn is_modifier_only(&self) -> bool {
-        matches!(self, Item::Key { stroke, .. } if stroke.is_modifier_only())
+        self.stroke().is_some_and(KeyStroke::is_modifier_only)
     }
 
     pub(crate) fn is_label_of(&self, button: MouseButton) -> bool {
