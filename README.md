@@ -25,8 +25,8 @@
 <br>
 
 <p align="center">
-  <img src="assets/readme/overlay.svg" width="760" alt="JocKey の表示のイメージ：画面の右下に、Ctrl + C、左クリック、a 1.2秒 などの項目が縦に並んでいる"><br>
-  <sub>表示のイメージ（実際の画面ではありません）</sub>
+  <img src="assets/readme/demo.gif" width="800" alt="メモ帳で hello world! と打ち、Shift + ↑ で選んで Ctrl + C でコピーし、↓ を長押しする様子。画面の右下に、押したキーが縦に並んで表示される"><br>
+  <sub>メモ帳で入力したときの表示</sub>
 </p>
 
 <br>
