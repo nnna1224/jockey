@@ -204,11 +204,11 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 
 | 公開するもの（関数の形） | 要件 |
 |---|---|
-| `Engine::new(Settings, now) -> Engine`：常に表示中で始まる。F6 の手動非表示はオフで始まる | APP-R-2, APP-INV-15, APR-R-22, PRV-R-24 |
+| `Engine::new(Settings, now) -> (Engine, Vec<Effect>)`：常に表示中で始まる。F6 の手動非表示はオフで始まる。押下の取り直し待ち（`ResyncState::Awaiting { since: now }`。下の `stop_flow`）で始まり、初期の `Effect` の列として `RequestPressedSnapshot` を返す。R3 では `RegisterHotkey(Hotkey)`（既定または保存済みのホットキー）も返す。`SystemInfo` は受け取らず、起動の順序（8 節）で最初に `Event::System` として渡す | APP-R-2, APP-INV-15, APR-R-22, PRV-R-24, PRV-R-26, OV-R-7, KEY-R-18, MOU-R-13 |
 | `Engine::handle(&mut self, Event, now) -> Vec<Effect>`：状態を変える唯一の入口。I/O をしない | 各機能のルール。下の振り分け |
 | `Engine::frame(&self, now) -> Frame`：描画モデル。`Frame { visible, items: Vec<ItemView { text, opacity }>, layout, style }`。`text` は秒数を含む表記（`label`・`label_text`・`render` の結果）。表示停止中は `visible = false` で `items` は空 | OV-R-1, OV-R-2, OV-R-9, APR-R-15, APR-R-16, APR-R-18, APR-R-28, APR-INV-10, APP-INV-6, PRV-R-15 |
 | `Engine::next_deadline(&self, now) -> Option<Millis>`：次に状態か見た目が変わる時刻。何も動かないときは `None` | NFR-2, APR-R-16（7 節） |
-| `Event`：`Key(KeyEvent)`、`Mouse(MouseInput)`、`Pressed(PressedSnapshot)`、`Ui(UiCommand)`（トレイ・設定ウィンドウ・確認からの操作と `Draft` の編集）、`SaveDone(Result)`、`SecondInstance`、`System(SystemInfo)`、`Tick`。R3 で `Hotkey`、`HotkeyRegistered(Result)`、`Focus(FocusInfo)` を足す | — |
+| `Event`：`Key(KeyEvent)`、`Mouse(MouseInput)`、`Pressed(PressedSnapshot)`（`PressedSnapshot { keys: PressedKeys, buttons: PressedButtons, at: Millis }`。`at` は入力スレッドが一覧を作った時刻で、`clock` と同じ時計）、`Ui(UiCommand)`（トレイ・設定ウィンドウ・確認からの操作と `Draft` の編集）、`SaveDone(Result)`、`SecondInstance`、`System(SystemInfo)`、`Tick`。R3 で `Hotkey`、`HotkeyRegistered(Result)`、`Focus(FocusInfo)` を足す | — |
 | `Effect`：`Redraw`、`SetTray(TrayLook)`、`ShowSettings`、`FocusSettings`、`CloseSettings`、`ShowExitConfirm`、`FocusExitConfirm`、`CloseExitConfirm`、`WriteSettings(String)`、`RequestPressedSnapshot`、`Notify(Notice)`、`Quit`。R3 で `RegisterHotkey(Hotkey)` を足す | — |
 | `frame::place(&Frame, &[Size], &MonitorLayout) -> Placed`：描画が測った各項目の大きさから、`arrange` と `resolve_placement` で窓の矩形と各項目の位置を決める | APR-R-3〜APR-R-8, APR-R-17, APR-R-32〜APR-R-34, APR-INV-3, APR-INV-12, APR-INV-13 |
 | `settings_doc::Settings`（`AppearanceSettings`、R2 で `GroupingSetting`、R3 で `PrivacySettings`）、`parse(&[u8]) -> (Settings, Vec<Warning>)`、`serialize(&Settings) -> String` | F4 の `load_settings`・`save_settings` の中身。APR-R-22〜APR-R-26, APR-R-31, APR-INV-2, APR-INV-7, APP-R-2（ADR-0008） |
@@ -217,19 +217,25 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 
 | Event | 呼ぶ流れ | 流れがすること |
 |---|---|---|
-| `Key` | `key_flow` | 表示停止中は捨てる（OV-R-2）。R3 ではまず `privacy_flow` がホットキーに当たる入力を捨てる（PRV-INV-5）。`key::recognize` の `KeyAction` を表示列に反映する。R2 でまとめが有効なら `grouping::feed` の確定結果を表示列に渡す（分岐はここ 1 か所） |
-| `Mouse` | `mouse_flow` | `key::on_mouse` で修飾キー単独の項目を消してから（KEY-R-10）、`key::held_modifiers` を添えて `mouse::apply` を呼び、表示列に反映する（Q-MOU-14）。押し出したラベルは `mouse::on_pushed_out` に返す（MOU-R-15） |
+| `Key` | `key_flow`（R3 では先に `privacy_flow`） | R3 では `privacy_flow` がホットキーに当たる入力かを `privacy::is_hotkey` で調べ、当たれば捨てると返し、`engine` は `key_flow` を呼ばない（PRV-INV-5）。`key_flow` は、表示停止中は捨てる（OV-R-2）。押下の取り直し待ち（`ResyncState::Awaiting`）の間は、押下（オートリピートを含む）も離しも捨て、`key::recognize` を呼ばない（OV-R-7、KEY-R-18。下の `Pressed` と `stop_flow`）。それ以外は `key::recognize` の `KeyAction` を表示列に反映する。R2 でまとめが有効なら `grouping::feed` の確定結果を表示列に渡す（分岐はここ 1 か所） |
+| `Mouse` | `mouse_flow` | 表示停止中は捨てる（OV-R-2）。押下の取り直し待ちの間は、ボタンの押下も離しも捨て、`mouse::apply` を呼ばない（OV-R-7、MOU-R-13）。ホイールは押し続けるものではないので通す。それ以外は `key::on_mouse` で修飾キー単独の項目を消してから（KEY-R-10）、`key::held_modifiers` を添えて `mouse::apply` を呼び、表示列に反映する（Q-MOU-14）。押し出したラベルは `mouse::on_pushed_out` に返す（MOU-R-15） |
 | `Ui`・`SecondInstance` | `control_flow`・`settings_flow` | `control::apply` で一時停止・設定ウィンドウ・終了の確認を変える。`Draft` の編集・プレビュー・保存は `settings_flow`（APR-R-18〜APR-R-21, APR-R-27, APR-INV-6） |
 | `SaveDone` | `settings_flow` | 成功なら `EffectiveSettings` にし、失敗なら `Draft` を残して知らせる（APR-R-19, APR-R-20） |
-| `Pressed` | `key_flow`・`mouse_flow` | 起動・表示停止の解除・キューのあふれのときの押下の取り直し（OV-R-7、KEY-R-18、MOU-R-13。ADR-0006） |
+| `Pressed` | `stop_flow`、続けて `key_flow`・`mouse_flow` | 起動・表示停止の解除・キューのあふれのときの押下の取り直し（OV-R-7、KEY-R-18、MOU-R-13。ADR-0006）。まず `stop_flow` が一覧を使うかを決める：表示停止中なら捨てる（OV-R-2）。一覧の `at` が `ResyncState` の `since`（最後の起動・解除の時刻）より前なら、解除より前に頼んだ古い一覧なので捨てる。それ以外は使うと返し、`ResyncState` を `Synced { since }` にする（取り直し待ちを終える）。使うときだけ `engine` が `key_flow`・`mouse_flow` を呼び、`key::resync(&PressedKeys)`・`mouse::resync(&PressedButtons)` で追跡を OS の状態に合わせる：追跡していて一覧にないものは離したとみなし、一覧にあって追跡していないものは `SuppressedKeys`（ボタンは `Released` のまま）にする。表示中の項目は消さない |
 | `System` | `mouse_flow`・`settings_flow` | `mouse_flow` は `Engine` が持つ `DoubleClickSpec` を差し替え、次のクリックから `mouse::apply` に渡す（MOU-R-16）。`settings_flow` は `Engine` が持つ `MonitorLayout` を差し替える。これは位置調整のドラッグを `placement_from_drag` で `Placement` にするときに使い（APR-R-9, APR-R-10）、位置調整中に表示先モニタが外れたら調整を取り消す（APR-R-7）。`Effect::Redraw` を返す |
 | `Tick` | 各 flow | 表示列の時間を進め、R2 ではまとめの確定待ちを進める |
 | `Hotkey`（R3） | `privacy_flow` | `HiddenState::toggle_manual` で手動非表示を切り替える（PRV-R-1） |
 | `HotkeyRegistered`（R3） | `privacy_flow` | 登録の結果でホットキーの登録状態（`HotkeyRegistration`）を更新する。起動時の失敗は `未登録` にして知らせ（PRV-R-26）、変更の失敗は今の登録を保つ（PRV-R-18, PRV-INV-9） |
 | `Focus`（R3） | `privacy_flow` | `HiddenState::on_focus` で自動非表示を決め直す（PRV-R-7, PRV-R-12） |
-| （どの Event の後でも） | `stop_flow` | 前回の `StopState`（`Engine` の状態として持つ）と今の `StopState`（`control::is_paused` と、R3 では `HiddenState::is_shown` から作る）を `shared::transition` で比べ、前回の値を今の値にする。`Enter` なら全機能の `stop`（`key`・`mouse`、R2 の `grouping::enter_stop`）と `DisplayList::clear` をこの 1 か所で呼ぶ（OV-R-2）。`Leave` なら R2 の `grouping::leave_stop` を呼び、`Effect::RequestPressedSnapshot` を返す（OV-R-7） |
+| （どの Event の後でも） | `stop_flow` | 前回の `StopState`（`Engine` の状態として持つ）と今の `StopState`（`control::is_paused` と、R3 では `HiddenState::is_shown` から作る）を `shared::transition` で比べ、前回の値を今の値にする。`Enter` なら全機能の `stop`（`key`・`mouse`、R2 の `grouping::enter_stop`）と `DisplayList::clear` をこの 1 か所で呼ぶ（OV-R-2）。`Leave` なら R2 の `grouping::leave_stop` を呼び、`ResyncState` を `Awaiting { since: now }`（取り直し待ち）にし、`Effect::RequestPressedSnapshot` を返す（OV-R-7、KEY-R-18、MOU-R-13、PRV-R-6） |
 
-`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
+`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Key` の `privacy_flow` と `Pressed` の `stop_flow` のように前段の流れが「捨てる／使う」を返すときは、`engine` はその値で次の流れを呼ぶかだけを決める。流れから流れは呼ばない（6 節）。
+
+押下の取り直し待ち（`ResyncState`。`Engine` の状態として持ち、規則は `stop_flow` だけが持つ。`Engine::new` も初期値と初期の `RequestPressedSnapshot` を `stop_flow` から得る）：
+- 表示停止の解除（`Leave`）と起動（`Engine::new`）で `Awaiting { since: now }` になり、`since` 以降に作った一覧の `Event::Pressed` が届くと `Synced { since }` に戻る。キューでその一覧より前にある入力は、解除の前や表示停止中に押されたものかもしれないので、`key_flow`・`mouse_flow` が押下も離しも捨てる。これがないと、表示停止中ずっと押していたキーのオートリピートが新しい押下として表示される（OV-R-7・KEY-R-18・PRV-R-6 に反する）。
+- 離しも捨ててよい理由：`Awaiting` になるのは、起動直後か、`Enter` で `key::stop`・`mouse::stop` が追跡を空にした後（KEY-INV-11）なので、待ちの間に届く離しはすべて押下を受け取っていないキー・ボタンのものである。KEY-R-18・MOU-R-13（MOU-INV-9）はその離しで何も表示せず状態も変えないことを求める。
+- 仕様書の型との対応：仕様書は `resync` を「起動時と表示停止の解除時に呼ぶ」とし、解除の直後の `SuppressedKeys` を `resync` の結果とする（KEY-INV-11）。構成では、その時点の OS の状態は一覧が届くまで分からないので、`Awaiting` の間を「すべてのキーとボタンが `SuppressedKeys`（ボタンは押下を受け取っていない `Released`）にある」状態として扱い、KEY-INV-6・MOU-INV-9 の扱い（状態を変えず何も表示しない）を当てる。一覧が届いたら `key::resync`・`mouse::resync` を呼び、それ以後は仕様書のとおり一覧で決まった `SuppressedKeys` で扱う。待ちの間に押して離したキー・ボタンは表示されない（OV-R-7 の側に倒す。待ちは入力スレッドの往復の間だけ）。
+- 一覧が届かない場合：入力スレッドへの依頼が失敗したとき（ポストの失敗）と、一覧がキューのあふれで捨てられたときは、どちらもあふれと同じ「取りこぼした」を立て、`event_loop` がキューを空にした後で頼み直す（ADR-0006 の 5）。`since` 以降に作った一覧ならどれでも待ちを終えるので、頼み直しの一覧で終わる（あふれのときの一覧も同じ規則で使う・捨てるが決まる）。`since` との比較は `GetTickCount64` の分解能（10〜16 ms）の中では古い一覧を見分けられないが、それが起きるのは一覧を待つ間に表示停止に入って同じ刻みの中で解除したときだけである〔推論〕。入力スレッドが起動の後に止まった場合は、待ちが続いても、そもそも入力が届かないので表示は変わらない（その検出と知らせ方は ADR-0006 の未解決 4）。`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
 
 ### 5.3 jockey（Shell）の境界
 
@@ -237,7 +243,7 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 
 | モジュール | 公開するもの（関数の形） | 守るもの |
 |---|---|---|
-| `input` | `start(sink: InputSink) -> Result<InputGuard>`：入力スレッドを作り、Raw Input の受け取りを始める。失敗したら呼び出し側が APP-R-3 で知らせて終わる。`request_pressed_snapshot(&InputGuard)`：OS 上で押されているキー・ボタンの一覧を入力スレッドに作らせ、`Event::Pressed` として同じキューに積ませる（入力イベントとの順序を保つ。ADR-0006） | OS の通知を `KeyEvent`・`MouseInput` に変える（文字 `ch` の解決、左右の入れ替えを主・副に直す OV-R-12、F2 の `classify`）。入力を止めない・変えない（KEY-R-16, KEY-INV-12, MOU-INV-4）。ADR-0004、ADR-0006 |
+| `input` | `start(sink: InputSink) -> Result<InputGuard>`：入力スレッドを作り、Raw Input の受け取りを始める。失敗したら呼び出し側が APP-R-3 で知らせて終わる。`request_pressed_snapshot(&InputGuard)`：OS 上で押されているキー・ボタンの一覧を入力スレッドに作らせ、`Event::Pressed` として同じキューに積ませる（入力イベントとの順序を保つ。一覧を作った時刻を `at` に入れる。ADR-0006） | OS の通知を `KeyEvent`・`MouseInput` に変える（文字 `ch` の解決、左右の入れ替えを主・副に直す OV-R-12、F2 の `classify`）。入力を止めない・変えない（KEY-R-16, KEY-INV-12, MOU-INV-4）。ADR-0004、ADR-0006 |
 | `overlay` | `create(&SystemInfo) -> Result<Overlay>`、`measure(&self, &Frame) -> Vec<Size>`、`draw(&mut self, &Frame, &Placed)`、`hide(&mut self)` | クリックを通し、フォーカスを奪わない（APR-INV-8）。何もないときは描かない（APR-R-16）。ADR-0005 |
 | `settings_file` | `read() -> Option<Vec<u8>>`（ファイルがなければ `None`。何も書かない）、`write(&str) -> Result<()>`（一時ファイルから置き換える） | APR-R-20, APR-R-22, APR-INV-11。ADR-0008 |
 | `instance` | `acquire() -> Acquired`（`First(InstanceGuard)` ｜ `AlreadyRunning`）、`notify_running()` | APP-R-4, APP-R-17, APP-INV-1。ADR-0009 |
@@ -257,7 +263,7 @@ jockey（bin：Ui と Shell） ──→ jockey-app（Application） ──→ j
 
 - クレートの向きは上の一方向だけ。逆向きと循環は Cargo が拒む。`jockey` は `jockey-domain` を依存に書かない。
 - `jockey-domain` の中：各機能（`key`・`mouse`・`control`・`appearance`・`grouping`・`privacy`）が使ってよいのは `display` と `shared` だけ、`display` が使ってよいのは `shared` だけ。機能どうしは参照しない。いまの案で実際に使うのは、`mouse` → `display`（`ItemId`）・`shared`、`key`・`appearance`・`grouping`・`privacy` → `shared`。
-- `jockey-app` の中：`engine` → `flows`・`item`・`frame`。`flows` → `item`・`frame`・`settings_doc` と domain の各モジュール。`item` → domain の `key`・`mouse`・`grouping`・`shared`（中身の型と表記の関数）。`frame` → `item` と domain の `appearance`・`display`・`shared`。`settings_doc` → domain の `appearance`・`grouping`・`privacy`。
+- `jockey-app` の中：`engine` → `flows`・`item`・`frame`。流れ（`flows` の各モジュール）どうしは呼ばない。流れを呼ぶ順序と、前段の流れの結果で次を呼ぶかは `engine` が持つ（5.2 節）。`flows` → `item`・`frame`・`settings_doc` と domain の各モジュール。`item` → domain の `key`・`mouse`・`grouping`・`shared`（中身の型と表記の関数）。`frame` → `item` と domain の `appearance`・`display`・`shared`。`settings_doc` → domain の `appearance`・`grouping`・`privacy`。
 - `jockey` の中：`main` → `instance`・`event_loop`。`event_loop` → ほかのすべての Shell モジュールと `Engine`。Shell のモジュールどうしは互いを呼ばない（`event_loop` が束ねる）。
 
 ## 7. 処理の流れ
@@ -308,12 +314,22 @@ sequenceDiagram
 - メインスレッド：メッセージループ、`Engine`、描画、トレイ、設定ウィンドウ、確認、設定ファイルの入出力。`Engine` と domain のすべての状態はメインスレッドだけが持つ。domain と app は `no_std` なのでロックを持たない（持てない）。
 - メインスレッドは JocKey 固有のクラス名のメッセージ専用ウィンドウを持ち、入力スレッドからの起床と二重起動の知らせ（ADR-0009）を受ける。
 - 時刻：キー・ボタンの時刻は OS のイベント時刻から作り、`Tick` の `now` も同じ時計（`clock`）から取る。
-- キューは上限付きで、入力スレッドは待たない。あふれたらイベントを捨てて押下の一覧を取り直す（ADR-0006）。
-- 起動時は、`event_loop` が `input::start` の直後に押下の一覧を頼み、起動の前から押されているものを離すまで使わない（OV-R-7）。
+- キューは上限付きで、入力スレッドは待たない。あふれたらイベントを捨てて押下の一覧を取り直す（ADR-0006）。押下の一覧の依頼に失敗したときと、一覧そのものがあふれで捨てられたときも同じ道で頼み直す。
+- 表示停止の解除と起動の後は、押下の一覧が届くまで `Engine` が取り直し待ちになり、キューで一覧より前にあるキー・ボタンの押下と離しを捨てる（OV-R-7、KEY-R-18、MOU-R-13、PRV-R-6。5.2 節）。
+
+起動の順序（`main` → `event_loop`）：
+
+1. `instance::acquire`。2 つ目ならここで終わる（9 節）。
+2. `settings_file::read` → `settings_doc::parse`（9 節）。
+3. `Engine::new(settings, clock::now())` で `Engine` と初期の `Effect` の列を得る。`Engine` は取り直し待ちで始まり、初期の列には `RequestPressedSnapshot` がある。R3 では `RegisterHotkey(Hotkey)` もあり、その実行の結果が `Event::HotkeyRegistered` として戻る（失敗なら PRV-R-26）。
+4. `system::snapshot()` の `SystemInfo` を、最初のイベントとして `Engine::handle(Event::System(info), clock::now())` に渡し、返った `Effect` を初期の列に足す。`Engine::new` は `SystemInfo` を受け取らないので、`DoubleClickSpec` と `MonitorLayout` はこれで入る。キューの取り出しはまだ始めていないので、入力イベントはこれより後に処理される。同じ `SystemInfo` で `overlay::create` を呼ぶ。
+5. `input::start` で入力スレッドを始める（失敗なら APP-R-3 で知らせて終わる）。
+6. 初期の `Effect` の列を実行する。`RequestPressedSnapshot` は入力スレッドがないと頼めないので 5 の後に置く。一覧は 3 の時刻より後に作られるので、取り直し待ちを終える。
+7. メッセージループに入る。
 
 ## 9. 設定ファイル・二重起動・痕跡
 
-- 設定ファイル（ADR-0008）：起動時に `settings_file::read` → `settings_doc::parse` → `Engine::new`。ファイルがなくても作らない（APR-R-22）。警告は `Effect::Notify` で知らせる（APR-R-23）。保存は `Effect::WriteSettings` → `settings_file::write`（同じフォルダの `jockey.ini.tmp` から置き換え）→ `Event::SaveDone`。
+- 設定ファイル（ADR-0008）：起動時に `settings_file::read` → `settings_doc::parse` → `Engine::new` → `Event::System`（順序の全体は 8 節）。ファイルがなくても作らない（APR-R-22）。警告は `Effect::Notify` で知らせる（APR-R-23）。保存は `Effect::WriteSettings` → `settings_file::write`（同じフォルダの `jockey.ini.tmp` から置き換え）→ `Event::SaveDone`。
 - 二重起動（ADR-0009）：`main` の最初に `instance::acquire`。2 つ目なら `notify_running` で知らせて、終了の確認を出さずに終わる（APP-R-4, APP-R-16）。1 つ目は `Event::SecondInstance` を `Engine` に渡す。
 - 痕跡（NFR-4）：JocKey が書くのは exe のフォルダの `jockey.ini` と `jockey.ini.tmp` だけ。レジストリ・`%APPDATA%`・一時ファイルの置き場には書かない。レジストリの API（`Win32_System_Registry`）は `windows` の features に入れない（10 節）。Windows 自身の記録（トレイアイコンの履歴など）は Q-APP-11 で、トレイアイコンを GUID ではなく `uID` で登録して exe のパスと結び付く記録を減らす案を工程 3 で確かめる（E-MD-3）。
 

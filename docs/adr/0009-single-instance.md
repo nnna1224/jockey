@@ -38,7 +38,7 @@ Accepted（2026-12-25）
 - ファイルロック（exe のフォルダのロックファイル）：フォルダの中なので NFR-4 には反しないが、強制終了で残ったファイルを次の起動で「動いている」と誤るか、消す処理が要る。書き込めないフォルダ（APR-R-22 の例）では作れない。
 - ウィンドウ名・クラス名の検索だけ（`FindWindowW`）：2 つ同時に起動すると、どちらも相手のウィンドウを見つけられずに両方常駐しうる（判定と作成が原子的でない）。
 - `Global\` のミューテックス：別の利用者のセッションの JocKey まで 1 つに数え、APP-INV-1（同じ利用者のデスクトップで 1 つ）に合わない。
-- `RegisterWindowMessage` での一斉送信：登録したメッセージ名がセッションの中に残り、すべてのトップレベルウィンドウに送られる。知らせる相手は 1 つなので要らない。
+- `RegisterWindowMessage` で登録したメッセージを `HWND_BROADCAST` で一斉送信する：登録したメッセージはセッションが終わるまで登録されたまま残り〔MS：RegisterWindowMessageW〕、`HWND_BROADCAST` へのポストはシステムのすべてのトップレベルウィンドウに届く〔MS：PostMessageW〕。知らせる相手は 1 つなので一斉送信は要らない。メッセージ専用ウィンドウはブロードキャストを受けない〔MS：Window Features〕ので、受け取るには別にトップレベルウィンドウも要る。
 
 ## 出典
 Microsoft Learn（2026-12-26 確認）。括弧の中は本 ADR が根拠にした記述の要点。
@@ -48,3 +48,5 @@ Microsoft Learn（2026-12-26 確認）。括弧の中は本 ADR が根拠にし�
 - FindWindowExW：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-findwindowexw （親が `HWND_MESSAGE` ならすべてのメッセージ専用ウィンドウを探す）
 - ChangeWindowMessageFilterEx：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-changewindowmessagefilterex （`MSGFLT_ALLOW` で、低い権限のプロセスからのそのメッセージをそのウィンドウに通す）
 - AllowSetForegroundWindow：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow （前面に出せるプロセスが、指定したプロセスに前面に出す権利を与える。呼ぶ側が前面に出せないと失敗する）
+- RegisterWindowMessageW：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerwindowmessagew （協調する 2 つのアプリの通信のために使う。同じ文字列を登録すれば同じ値が返る。メッセージはセッションが終わるまで登録されたまま残る）
+- PostMessageW：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postmessagew （`HWND_BROADCAST` なら、システムのすべてのトップレベルウィンドウ（無効・非表示の所有されないウィンドウを含む）にポストされ、子ウィンドウにはポストされない。`HWND_BROADCAST` で通信するアプリは `RegisterWindowMessage` で固有のメッセージを得る）
