@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use jockey_app::{Effect, Engine, Event, Millis, SystemInfo, UiCommand};
+use jockey_app::{Effect, Engine, Event, Millis, SystemInfo, UiCommand, settings_doc};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG,
@@ -65,7 +65,8 @@ pub(crate) fn run() -> Result<(), Failure> {
 
 /// `Engine`・表示・トレイ・入力スレッドを用意し、初期の `Effect` を実行する（構成 8 節の 3〜6）。
 fn start(main: HWND) -> Result<App, Failure> {
-    let (mut engine, mut effects) = Engine::new(clock::now());
+    // 設定ファイルの読み込み（settings_file）は次の反復で足す。それまではファイルがないときと同じ既定値（APR-R-22）
+    let (mut engine, mut effects) = Engine::new(settings_doc::load(None), clock::now());
     // 入力より前に、最初のイベントとして Windows の設定の値を渡す（構成 8 節の 4）
     effects.extend(engine.handle(system_event(), clock::now()));
     // 通せなくても常駐はできる（管理者として動くときに、普通の権限の 2 つ目の知らせが届かないだけ）
@@ -206,6 +207,12 @@ impl App {
                     self.input.request_pressed_snapshot();
                     redraw
                 }
+                // 設定ウィンドウ・settings_file・知らせは次の反復で作る。それまでは開く操作も保存もないので届かない
+                Effect::OpenSettings(_)
+                | Effect::FocusSettings
+                | Effect::CloseSettings
+                | Effect::WriteSettings(_)
+                | Effect::Notify(_) => redraw,
             });
         let now = clock::now();
         if redraw {
@@ -213,7 +220,7 @@ impl App {
             let frame = self.engine.frame(now);
             // 描けなかったときは古い表示を残さず隠す。次の入力やタイマーで描き直す
             if system::snapshot()
-                .and_then(|system| self.overlay.draw(&frame, &system))
+                .and_then(|monitors| self.overlay.draw(&frame, &monitors))
                 .is_err()
             {
                 self.overlay.hide();

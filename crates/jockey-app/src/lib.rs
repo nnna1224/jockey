@@ -9,10 +9,15 @@ mod event;
 mod flows;
 mod frame;
 mod item;
+pub mod settings_doc;
 
 pub use engine::Engine;
-pub use event::{Effect, Event, SystemInfo, UiCommand};
-pub use frame::{Frame, ItemView};
+pub use event::{Effect, Event, Notice, SaveFailed, SystemInfo, UiCommand};
+pub use frame::{Frame, ItemView, Placed, PlacedItem, Screen};
+pub use jockey_domain::appearance::{
+    Anchor, AppearanceSettings, Monitor, MonitorId, MonitorLayout, MonitorRef, Rect, Size, Target,
+    TextSize,
+};
 pub use jockey_domain::key::{FunctionKey, Key, KeyEvent, MainKey, NamedKey, PressedKeys, Side};
 pub use jockey_domain::mouse::{
     DoubleClickSpec, MouseButton, MouseInput, Point, PressedButtons, WheelDirection,

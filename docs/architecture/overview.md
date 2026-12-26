@@ -4,7 +4,7 @@ JocKey（押したキーとマウス操作を画面に重ねて表示する Wind
 
 採用した原則（[AGENTS.md](../../AGENTS.md)）：ARC-MM、ARC-HC、ARC-VS、ARC-SOLID、ARC-C4、ARC-ADR。
 
-工程 3 はプロトタイプ型の反復（WF-PROTO）で進めている。反復 1・2 で 3 クレートの骨組み、F1・F2 の中心、トレイの一時停止・二重起動の判定・終了の確認までを作った。この文書は R1 の目標の構成を書く。作ったものの型名・関数名は実装に合わせ、まだ作っていないものは仕様書の「型・関数」に合わせた案（作るときに細部が変わってよい）である。反復ごとの暫定・簡略化と、まだ作っていないものは [14 節](#14-反復ごとの実装の状況と暫定) にまとめる。
+工程 3 はプロトタイプ型の反復（WF-PROTO）で進めている。反復 1〜3 で 3 クレートの骨組み、F1・F2 の中心、トレイの一時停止・二重起動の判定・終了の確認までを作り、反復 4 で F4 の中心（設定の型・設定ファイルの文書・設定ウィンドウの開閉と保存の流れ・整数の配置）を作っている。この文書は R1 の目標の構成を書く。作ったものの型名・関数名は実装に合わせ、まだ作っていないものは仕様書の「型・関数」に合わせた案（作るときに細部が変わってよい）である。反復ごとの暫定・簡略化と、まだ作っていないものは [14 節](#14-反復ごとの実装の状況と暫定) にまとめる。
 
 ## 1. 品質の要求と構成での扱い
 
@@ -69,9 +69,9 @@ flowchart TB
         main["main"]
         event_loop["event_loop<br/>（流れだけ）"]
         instance["instance"]
-        already_running["already_running<br/>（反復 3 までの暫定）"]
+        already_running["already_running<br/>（設定ウィンドウまでの暫定）"]
         input["input<br/>（入力スレッド）"]
-        overlay["overlay<br/>（R1 の暫定で layout を持つ）"]
+        overlay["overlay"]
         tray["tray"]
         settings_window["settings_window（未）"]
         exit_confirm["exit_confirm"]
@@ -84,16 +84,16 @@ flowchart TB
     end
     subgraph app["jockey-app（no_std・純粋）"]
         engine["engine<br/>Engine（流れだけ）"]
-        flows["flows<br/>key / mouse / control / stop / settings（未）/ privacy（R3）"]
+        flows["flows<br/>key / mouse / control / stop / settings / privacy（R3）"]
         item["item"]
         frame["frame"]
-        settings_doc["settings_doc（未）"]
+        settings_doc["settings_doc"]
     end
     subgraph domain["jockey-domain（no_std・純粋・依存なし）"]
         key["key（F1）"]
         mouse["mouse（F2）"]
         control["control（F3）"]
-        appearance["appearance（F4、未）"]
+        appearance["appearance（F4）"]
         grouping["grouping（F5、R2）"]
         privacy["privacy（F6、R3）"]
         display["display"]
@@ -103,21 +103,22 @@ flowchart TB
     main --> instance & event_loop
     event_loop --> instance & already_running & input & overlay & tray & settings_window & exit_confirm & settings_file & system & clock & hotkey & focus
     input --> clock
-    overlay --> system
     event_loop --> engine
     engine --> flows & frame
+    engine -.->|"Loaded の型だけ"| settings_doc
     flows --> item & settings_doc
     flows --> key & mouse & control & appearance & grouping & privacy & display & shared
     item --> key & mouse & grouping & shared
     frame --> item & appearance & display & shared
     settings_doc --> appearance & grouping & privacy
-    key & mouse & appearance & grouping & privacy --> shared
+    key & mouse & grouping & privacy --> shared
     display --> shared
 ```
 
 - `window`（ウィンドウのクラスの登録と作成）は `event_loop`・`input`・`overlay`・`tray` が、`failure`（起動できない失敗に手順の名前を付ける）は `main`・`event_loop` が使う。どちらも状態を持たず、ほかの Shell のモジュールを呼ばない。
 - `input` → `clock`：入力の時刻を `now` と同じ時計に載せる（`clock::from_message_time`。ADR-0006 の 8）。
-- `overlay` → `system`：R1 の暫定で、`overlay::draw` が `system::SystemInfo`（作業領域と DPI）を受け取り、配置も自分で決める（14 節）。
+- `overlay` は `system` を呼ばない。`event_loop` が `system::snapshot` の `MonitorLayout` を `overlay::draw` に渡し、配置は `jockey-app` の `Screen::place` が決める（ADR-0005 の 4）。
+- `engine` → `settings_doc` は `Engine::new` の引数の型（`Loaded`）だけで、文書の変換は呼ばない。
 - `engine` → `item` の矢印はない（`engine` は `flows` の状態と `frame` を通して表示列を扱う）。`frame` は `item` の表記を使い、`flows` は `item` を表示列に入れる。
 
 ## 4. ディレクトリとクレート・モジュール
@@ -137,26 +138,27 @@ jockey/
 ├─ docs/requirements/  docs/architecture/  docs/adr/
 └─ crates/
    ├─ jockey-domain/          # lib。#![no_std] + alloc、#![forbid(unsafe_code)]。依存なし
-   │  ├─ src/lib.rs           # pub mod shared, display, key, mouse, control（R1 で appearance、R2 で grouping、R3 で privacy を足す）
+   │  ├─ src/lib.rs           # pub mod shared, display, key, mouse, control, appearance（R2 で grouping、R3 で privacy を足す）
    │  ├─ src/shared.rs        # 時刻、修飾キー、長押しの秒数、表示停止
    │  ├─ src/display.rs       # 表示列 DisplayList<T>
    │  ├─ src/key.rs           # F1
    │  ├─ src/mouse.rs         # F2
-   │  ├─ src/control.rs       # F3
-   │  ├─ src/appearance.rs    # F4（未）
+   │  ├─ src/control.rs       # F3（一時停止と、設定ウィンドウの開閉 SettingsWindow<D>）
+   │  ├─ src/appearance.rs    # F4（設定の型、表示先のモニタ、整数の配置 arrange・resolve_placement）
    │  ├─ src/grouping.rs      # F5（R2）
    │  ├─ src/privacy.rs       # F6（R3）
    │  └─ tests/architecture.rs   # 機能どうしの import の検査（10 節）
    ├─ jockey-app/             # lib。#![no_std] + alloc、#![forbid(unsafe_code)]。依存：jockey-domain
    │  ├─ src/lib.rs           # 公開の窓口（5.2 節）
    │  ├─ src/engine.rs        # 束ねる上位：Event を flows へ振り分け、Effect を集めるだけ
-   │  ├─ src/event.rs         # Event・Effect・UiCommand・SystemInfo
+   │  ├─ src/event.rs         # Event・Effect・UiCommand・Notice・SaveFailed・SystemInfo
    │  ├─ src/flows/           # mod.rs（Engine の状態 State）、key_flow, mouse_flow, control_flow, stop_flow、
-   │  │                       # settings_flow（未）、privacy_flow（R3）
+   │  │                       # settings_flow、privacy_flow（R3）
    │  ├─ src/item.rs          # 表示列の中身 enum Item
-   │  ├─ src/frame.rs         # 描画モデル Frame と次の期限（配置 place は F4 で足す。14 節）
-   │  ├─ src/settings_doc.rs  # 設定ファイルの文書 ⇔ Settings（ADR-0008。未）
+   │  ├─ src/frame.rs         # 描画モデル Frame と次の期限、表示先での大きさと配置 Screen::place
+   │  ├─ src/settings_doc.rs  # 設定ファイルの文書 ⇔ Settings（ADR-0008。pub mod）
    │  └─ tests/               # architecture.rs（engine と flows の import の検査）と、仕様書のシナリオのテスト
+   │                          # （appearance.rs は F4 の R1 と設定ファイルの文書）
    └─ jockey/                 # bin（exe 1 つ）。依存：jockey-app、windows
       ├─ build.rs  jockey.rc  jockey.exe.manifest   # マニフェストとアイコンの埋め込み（ADR-0007。Common Controls 6 は ADR-0010）。
       │                                          # アイコン ID 1 は exe と表示中のトレイ、2 は一時停止中のトレイ
@@ -168,15 +170,14 @@ jockey/
          ├─ already_running.rs   # 二重起動の暫定の知らせ（メッセージボックス。設定ウィンドウを作るまで。14 節）
          ├─ input/            # mod.rs（キューと InputGuard）、thread.rs（入力スレッド）、keys.rs・mouse.rs（純粋な変換）
          │                    # （ADR-0004、ADR-0006）
-         ├─ overlay/          # mod.rs（レイヤードウィンドウと Direct2D/DirectWrite の描画。ADR-0005）、
-         │                    # layout.rs（R1 の暫定の配置。14 節）
+         ├─ overlay/          # mod.rs（レイヤードウィンドウと Direct2D/DirectWrite の描画。ADR-0005）
          ├─ tray.rs           # F3 のトレイアイコンとメニュー
          ├─ settings_window/  # F3 の枠と、appearance_section、grouping_section（R2）、privacy_section（R3）（未）
          ├─ exit_confirm.rs   # F3 の終了の確認（モーダルのタスクダイアログ。APP-R-16、ADR-0010）
          ├─ settings_file.rs  # jockey.ini の読み書き（ADR-0008。未）
          ├─ hotkey.rs         # F6 のホットキー（R3）
          ├─ focus.rs          # F6 のパスワード欄・前面アプリの検出（R3）
-         ├─ system.rs         # モニタの作業領域と DPI（ADR-0007）、ダブルクリックの判定値
+         ├─ system.rs         # モニタの一覧 MonitorLayout（作業領域と DPI。ADR-0007）、ダブルクリックの判定値
          ├─ clock.rs          # 今の時刻 Millis（入力のイベント時刻と同じ時計）
          ├─ window.rs         # 共通の部品：ウィンドウのクラスの登録と作成
          └─ failure.rs        # 共通の部品：起動できない失敗に手順の名前を付ける（APP-R-3）
@@ -201,7 +202,7 @@ jockey/
 
 ### 5.1 jockey-domain
 
-各機能はモジュールの `pub` の項目だけを公開する（4 節）。「要件」の列は仕様書の型・関数と、守るルール・不変条件の ID。作った機能（`shared`・`display`・`key`・`mouse`・`control`）は実装の形で、まだ作っていない機能は案の形で書く。domain の関数は時刻を引数で受け取り、入力のイベントの値は時刻を持たない（時刻は `Engine::handle` の `now` で渡る。5.2 節）。
+各機能はモジュールの `pub` の項目だけを公開する（4 節）。「要件」の列は仕様書の型・関数と、守るルール・不変条件の ID。作った機能（`shared`・`display`・`key`・`mouse`・`control`・`appearance` の R1 の部分）は実装の形で、まだ作っていない機能は案の形で書く。domain の関数は時刻を引数で受け取り、入力のイベントの値は時刻を持たない（時刻は `Engine::handle` の `now` で渡る。5.2 節）。
 
 | モジュール | 公開するもの（関数の形） | 要件 |
 |---|---|---|
@@ -215,27 +216,27 @@ jockey/
 | | `KeyStroke`（`is_modifier_only`。内部は `Combo` ｜ `ModifierOnly` ｜ `Char` ｜ `Chord`）、`KeyAction`（`Add(KeyStroke, 起点)` ｜ `Replace` ｜ `Merge` ｜ `Release(Released)` ｜ `ReleaseModifierOnly`）、`Released::ends(&KeyStroke) -> bool`（離したキーを含む、通常キーを含む項目か）、`label(&KeyStroke, Option<HoldSeconds>) -> String` | F1 の `KeyStroke`・`KeyAction`・`label`。KEY-R-1, KEY-R-14, KEY-R-21, KEY-R-22, KEY-INV-4, KEY-INV-19 |
 | `mouse`（F2） | `MouseState`（押下を受け取ったボタンと、ダブルクリックの 1 回目の記録 `PendingClick`）：`apply(&mut self, MouseInput, ModifierSet, DoubleClickSpec, at) -> Option<MouseAction>`（`Press` ｜ `Double` ｜ `Turn` ｜ `Release`）、`resync(&mut self, &PressedButtons) -> Vec<MouseButton>`（離したとみなしたボタン）、`forget_click(&mut self)`（取りこぼしたときに 1 回目の記録を捨てる）、`stop(&mut self)`。押し出されたラベルの扱いは、`Double` を表示列の `rehold_newest` に渡し、なければ足すことで実現する | F2 の `apply`・`push_out`・`MouseDisplayState`。MOU-R-2, MOU-R-5, MOU-R-6, MOU-R-10, MOU-R-11, MOU-R-13, MOU-R-15, MOU-R-16, MOU-INV-1〜MOU-INV-3, MOU-INV-6, MOU-INV-9, MOU-INV-11, MOU-INV-12 |
 | | `MouseInput`、`MouseButton`、`WheelDirection`、`Point`、`DoubleClickSpec`、`PressedButtons`、`MouseLabel`、`label_text(&MouseLabel) -> String`。ダブルクリックにまとめるボタンは内部の `DoubleButton`（左・右・中）で、X1・X2 はまとめない（Q-MOU-13 の暫定） | F2 の型と `label_text`。MOU-R-1, MOU-R-12, MOU-R-16 |
-| `control`（F3） | 反復 2：`AppState`：`toggle_pause(&mut self)`、`is_paused(&self) -> bool`。終了の確認の状態は持たない（Shell の `exit_confirm`。ADR-0010）。設定ウィンドウの開閉（同時に 1 つ、二重起動で開く）をここに持たせるかは、反復 3 で設定ウィンドウを作るときに決める（14 節） | F3 の `一時停止する`・`再開する`・`表示停止かを返す`。APP-R-5〜APP-R-8, APP-INV-3, APP-INV-4, APP-INV-15 |
-| `appearance`（F4） | `AppearanceSettings`（`Default` が既定値。APR-R-21 の `reset_to_default`）、値の型（`TextSize` など。範囲外の値は作れない）と `validate_*`、`Placement`・`MonitorRef`・`Anchor`・`Offset`、`Layout`、`HoldStyle`・`HoldThreshold`、`MonitorLayout`、`Size`・`Rect` | F4 の型と `validate`・`reset_to_default`・`hold_style`。APR-R-1, APR-R-2, APR-R-21, APR-R-29, APR-R-30, APR-INV-1, APR-INV-5 |
-| | `arrange(Layout, Anchor, &[Size], work_width) -> Arranged`、`resolve_placement(&Placement, &MonitorLayout, Size) -> Rect`、`placement_from_drag(Rect, &MonitorLayout) -> Placement`、`opacity_at(held: bool, elapsed: Span, DisplayDuration, FadeDuration) -> f32` | F4 の `arrange`・`resolve_placement`・`placement_from_drag`・`opacity_at`。APR-R-3〜APR-R-10, APR-R-15〜APR-R-17, APR-R-32〜APR-R-34, APR-INV-3, APR-INV-12, APR-INV-13 |
+| `control`（F3） | `AppState`：`toggle_pause(&mut self)`、`is_paused(&self) -> bool`。`SettingsWindow<D>`（設定ウィンドウ状態。開いている間だけ編集中の値 `D` を持つ。`D` は F4 の `Draft` で、F3 は中身を知らない）：`open(&mut self, draft: impl FnOnce() -> D) -> Opening`（`Created(&D)` ｜ `Focused`）、`close(&mut self) -> bool`、`draft()`・`draft_mut()`。終了の確認の状態は持たない（Shell の `exit_confirm`。ADR-0010） | F3 の `一時停止する`・`再開する`・`表示停止かを返す`・`設定ウィンドウを開く`・`設定ウィンドウを閉じる`。APP-R-4〜APP-R-10, APP-INV-3〜APP-INV-5, APP-INV-7, APP-INV-15, APR-INV-6 |
+| `appearance`（F4） | 反復 4（R1 の 3 項目）：`AppearanceSettings { monitor: MonitorRef, anchor: Anchor, text_size: TextSize }`（`Default` が既定値：主モニタ・右下・24 pt。APR-R-21 の `reset_to_default`）。`Anchor`（4 隅）。`TextSize`：`new(pt) -> Option`（範囲 8〜96 の外は作れない）、`from_input(&str, previous) -> TextSize`（整数なら端で止め、それ以外は直前の値。設定ウィンドウの欄）、`pt()`、`MIN`・`MAX`。`MonitorRef`（`Primary` ｜ `Monitor(MonitorId)`）、`MonitorId::new(&str) -> Option`（空でなく、前後に空白がなく、制御文字を含まない。設定ファイルの 1 行に読み戻せる）。`Monitor { id, work_area: Rect, dpi: NonZeroU32 }`、`MonitorLayout::new(primary, others)`・`monitors()`・`target(&MonitorRef) -> Target { monitor, substituted }`（指定がなければ主モニタ）。`Size`・`Rect`（`x`・`y` と符号なしの `Size`。`from_edges`・`right`・`bottom`）。R2 で `Offset`・`Layout`・`HoldStyle`・`HoldThreshold`・見た目の型と `validate_*` を足す | F4 の型と `validate`・`reset_to_default`。APR-R-1, APR-R-2, APR-R-6, APR-R-7, APR-R-21, APR-INV-1, APR-INV-2 |
+| | `arrange(Anchor, &[Size], gap, max_height) -> Arranged { size, boxes, skipped }`（縦：古い順に上から下へ積み、左右は隅の側に揃える。高さに収まらない古い項目は描かない〔暫定〕）、`resolve_placement(Anchor, offset, work_area: Rect, Size) -> Rect`（隅から内側へ置き、はみ出せば寄せる）。どちらも整数の物理ピクセル。R2 で横、`placement_from_drag`、`opacity_at` を足す | F4 の `arrange`・`resolve_placement`。APR-R-3〜APR-R-5, APR-R-17, APR-R-32, APR-INV-3, APR-INV-13 |
 | `grouping`（F5、R2） | `Grouper`（`GrouperState`）：`feed(&mut self, KeyInput) -> Vec<ConfirmedGroup>`、`tick(&mut self, now, is_held) -> Vec<ConfirmedGroup>`、`set_enabled(&mut self, GroupingSetting) -> Vec<ConfirmedGroup>`、`enter_stop()`、`leave_stop()`。`KeyInput`、`Group`、`ConfirmedGroup`、`GroupingSetting`、`render(&Group, Option<HoldSeconds>) -> String` | F5 の `feed`・`tick`・`set_enabled`・`enter_stop`/`leave_stop`・`render`・`classify`（内部）。`display_start` は表示列の `Held` と `release` で、`discard` は値の破棄で実現する。GRP-R-1〜GRP-R-18, GRP-INV-1〜GRP-INV-7, GRP-INV-10〜GRP-INV-13 |
 | `privacy`（F6、R3） | `HiddenState`：`toggle_manual()`、`on_focus(FocusInfo, &AutoDetect)`、`set_auto_detect(AutoDetect, FocusInfo)`、`is_shown() -> bool`。`Hotkey`、`HotkeyRegistration`、`is_hotkey(&KeyEvent, &Hotkey) -> bool`、`PrivacySettings` | F6 の `手動を切り替える`・`フォーカス変化を反映する`・`自動検出を切り替える`・`表示中か`・`ホットキーか判定する`。PRV-INV-1, PRV-INV-5, PRV-INV-7, PRV-INV-9 |
 
 ### 5.2 jockey-app
 
-Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent`・`MouseInput`・`PressedKeys`・`PressedButtons`・`Millis`・`DoubleClickSpec`、F4 で `MonitorLayout` など）は、ここが `pub use` で出す。「（未）」は R1 で作るがまだ作っていないもの、「（反復 3）」は設定ウィンドウを作る反復 3 で形を決めるもの（14 節）。
+Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent`・`MouseInput`・`PressedKeys`・`PressedButtons`・`Millis`・`DoubleClickSpec`、F4 の `AppearanceSettings`・`Anchor`・`TextSize`・`MonitorRef`・`MonitorId`・`Monitor`・`MonitorLayout`・`Target`・`Size`・`Rect`）は、ここが `pub use` で出す。「（未）」は R1 で作るがまだ作っていないもの（14 節）。
 
 | 公開するもの（関数の形） | 要件 |
 |---|---|
-| `Engine::new(now) -> (Engine, Vec<Effect>)`：常に表示中で始まる。押下の取り直し待ち（`ResyncState::Awaiting { since: now }`。下の `stop_flow`）で始まり、初期の `Effect` の列として `RequestPressedSnapshot` を返す。F4 で `Settings` を受け取る形（`new(Settings, now)`）にする（未）。R3 では F6 の手動非表示はオフで始まり、`RegisterHotkey(Hotkey)`（既定または保存済みのホットキー）も返す。`SystemInfo` は受け取らず、起動の順序（8 節）で最初に `Event::System` として渡す | APP-R-2, APP-INV-15, APR-R-22, PRV-R-24, PRV-R-26, OV-R-7, KEY-R-18, MOU-R-13 |
+| `Engine::new(Loaded, now) -> (Engine, Vec<Effect>)`：`settings_doc::load` の結果の設定を効かせ（`EffectiveSettings`）、常に表示中で始まる。押下の取り直し待ち（`ResyncState::Awaiting { since: now }`。下の `stop_flow`）で始まり、初期の `Effect` の列として `RequestPressedSnapshot` を返す。設定ファイルが壊れていたら `Notify(Notice::SettingsBroken)` も返す（値の誤りの `Warning::Invalid` は知らせない。APR-R-24）。`Settings` でなく `Loaded` を受け取るのは、壊れていたことの知らせを `Effect` で出すため。R3 では F6 の手動非表示はオフで始まり、`RegisterHotkey(Hotkey)`（既定または保存済みのホットキー）も返す。`SystemInfo` は受け取らず、起動の順序（8 節）で最初に `Event::System` として渡す | APP-R-2, APP-INV-15, APR-R-22, APR-R-23, PRV-R-24, PRV-R-26, OV-R-7, KEY-R-18, MOU-R-13 |
 | `Engine::handle(&mut self, Event, now) -> Vec<Effect>`：状態を変える唯一の入口。I/O をしない。`now` は、キューを通る入力（`Key`・`Mouse`・`Pressed`）ではキューの 1 件の時刻（入力のイベント時刻、一覧を作った時刻。ADR-0006 の 8）、それ以外は `clock::now()` | 各機能のルール。下の振り分け |
-| `Engine::frame(&self, now) -> Frame`：描画モデル。`Frame { items: Vec<ItemView { text, opacity }> }`（古い順）。`text` は秒数を含む表記（`label`・`label_text`、R2 で `render` の結果）。表示停止中は `items` が空。F4・R2 で並べ方と見た目（`layout`・`style`）を足す（未） | OV-R-1, OV-R-2, OV-R-9, APR-R-15, APR-R-16, APR-R-18, APR-R-28, APR-INV-10, APP-INV-6, PRV-R-15 |
+| `Engine::frame(&self, now) -> Frame`：描画モデル。`Frame { items: Vec<ItemView { text, opacity }> }`（古い順）と、いま効いている `AppearanceSettings`（非公開。`screen` で使う）。`text` は秒数を含む表記（`label`・`label_text`、R2 で `render` の結果）。表示停止中は `items` が空。R2 で並べ方と見た目（`layout`・`style`）を足す | OV-R-1, OV-R-2, OV-R-9, APR-R-15, APR-R-16, APR-R-18, APR-R-28, APR-INV-2, APR-INV-10, APP-INV-6, PRV-R-15 |
 | `Engine::next_deadline(&self, now) -> Option<Millis>`：次に状態か見た目が変わる時刻。何も動かないときは `None` | NFR-2, APR-R-16（7 節） |
-| `Engine::is_paused(&self) -> bool`：一時停止中か。Shell がトレイの見た目とメニューのチェックを決めるのに使う。`Effect::SetTray` にするかは反復 3 で決める | APP-R-8, APP-INV-4 |
-| `Event`：`Key(KeyEvent)`、`Mouse(MouseInput)`、`Pressed { keys: PressedKeys, buttons: PressedButtons }`（`Effect::RequestPressedSnapshot` に応えて入力スレッドが作った一覧。時刻は `handle` の `now`）、`InputLost`（キューのあふれ・一覧の依頼の失敗で入力を取りこぼした。ADR-0006 の 5）、`Ui(UiCommand)`（トレイ・設定ウィンドウからの操作。反復 2 は `TogglePause` だけ。設定ウィンドウの操作と `Draft` の編集は反復 3）、`System(SystemInfo)`（反復 2 は `double_click: DoubleClickSpec` だけ。F4 で `MonitorLayout` を足す）、`Tick`。`SaveDone(Result)`（未）。二重起動の知らせを `Event` にするかは反復 3 で決める。R3 で `Hotkey`、`HotkeyRegistered(Result)`、`Focus(FocusInfo)` を足す | — |
-| `Effect`：`Redraw`、`RequestPressedSnapshot`。`WriteSettings(String)`・`Notify(Notice)`（未。`Notify` の知らせ方は 9 節）。設定ウィンドウの開閉（`ShowSettings`・`FocusSettings`・`CloseSettings`）と `SetTray(TrayLook)` は反復 3 で決める。終了の確認の開閉と `Quit` は持たない（ADR-0010）。R3 で `RegisterHotkey(Hotkey)` を足す | — |
-| `frame::place(&Frame, &[Size], &MonitorLayout) -> Placed`（未）：描画が測った各項目の大きさから、`arrange` と `resolve_placement` で窓の矩形と各項目の位置を決める。R1 の暫定では Shell の `overlay::layout` が持つ（14 節） | APR-R-3〜APR-R-8, APR-R-17, APR-R-32〜APR-R-34, APR-INV-3, APR-INV-12, APR-INV-13 |
-| `settings_doc::Settings`（`AppearanceSettings`、R2 で `GroupingSetting`、R3 で `PrivacySettings`）、`parse(&[u8]) -> (Settings, Vec<Warning>)`、`serialize(&Settings) -> String`（未） | F4 の `load_settings`・`save_settings` の中身。APR-R-22〜APR-R-26, APR-R-31, APR-INV-2, APR-INV-7, APP-R-2（ADR-0008） |
+| `Engine::is_paused(&self) -> bool`：一時停止中か。Shell がトレイの見た目とメニューのチェックを決めるのに使う。`Effect::SetTray` にするかは設定ウィンドウを作るときに決める | APP-R-8, APP-INV-4 |
+| `Event`：`Key(KeyEvent)`、`Mouse(MouseInput)`、`Pressed { keys: PressedKeys, buttons: PressedButtons }`（`Effect::RequestPressedSnapshot` に応えて入力スレッドが作った一覧。時刻は `handle` の `now`）、`InputLost`（キューのあふれ・一覧の依頼の失敗で入力を取りこぼした。ADR-0006 の 5）、`Ui(UiCommand)`、`SaveDone(Result<(), SaveFailed>)`（`Effect::WriteSettings` の結果）、`System(SystemInfo)`（`double_click: DoubleClickSpec` だけ。R2 の位置調整で `MonitorLayout` を足す）、`Tick`。`UiCommand`：`TogglePause`、`OpenSettings`（トレイの「設定」と二重起動の知らせの両方。入口で振る舞いが変わらないので分けない）、`CloseSettings`（「取り消し」と閉じる操作。Q-APR-6 が決まるまで同じ）、`EditSettings(Settings)`（設定ウィンドウで値を変えた。`Draft` をこの値に置き換える）、`SaveSettings`。R3 で `Hotkey`、`HotkeyRegistered(Result)`、`Focus(FocusInfo)` を足す | APP-R-4, APP-R-9, APP-R-10, APR-R-18〜APR-R-20 |
+| `Effect`：`Redraw`、`RequestPressedSnapshot`、`OpenSettings(Settings)`（設定ウィンドウを作り、この値を編集の初めの値にする）、`FocusSettings`（開いている設定ウィンドウを前面に出す）、`CloseSettings`（設定ウィンドウを閉じる）、`WriteSettings(String)`（この文書を `jockey.ini` に書き、結果を `Event::SaveDone` で返す）、`Notify(Notice)`（`SettingsBroken` ｜ `SaveFailed`。知らせ方は Shell が決める。9 節）。`SetTray(TrayLook)` は設定ウィンドウを作るときに決める。終了の確認の開閉と `Quit` は持たない（ADR-0010）。R3 で `RegisterHotkey(Hotkey)` を足す | APP-R-4, APP-R-9, APP-R-10, APP-R-17, APR-R-19, APR-R-20, APR-R-23 |
+| `Frame::screen(&self, &MonitorLayout) -> Screen`：表示先のモニタ（`MonitorLayout::target`。指定がなければ主モニタ）と、そのモニタでの大きさ。`Screen::font_size() -> f32`（DirectWrite の文字の大きさ。pt × DPI ÷ 72）、`Screen::corner_radius() -> u32`、`Screen::place(&[Size]) -> Placed`：描画が測った各項目の文字の大きさ（物理ピクセルに切り上げた整数。`Frame::items` と同じ順）に余白を足し、`arrange` と `resolve_placement` で窓と各項目の位置を決める。`Placed { window: Rect, items: Vec<PlacedItem { index, area, text }> }`（`area` は背景の範囲、`text` は文字の範囲で、どちらも窓の左上が原点。`index` は `Frame::items` の位置で、収まらない古い項目は飛ぶ）。R1 の固定値：隅からの距離 24 DIP（DPI だけで拡大）、余白 12×6・角丸 8・項目の間隔 8 DIP（24 pt のときの値で、文字サイズの比率でも拡大）。整数の計算で四捨五入する | APR-R-3〜APR-R-8, APR-R-12, APR-R-17, APR-R-32, APR-INV-3, APR-INV-13 |
+| `settings_doc`（`pub mod`）：`Settings { appearance: AppearanceSettings }`（R2 で `GroupingSetting`、R3 で `PrivacySettings`）、`load(Option<&[u8]>) -> Loaded { settings, warnings: Vec<Warning> }`（`None` はファイルがない。`Warning::Broken` ｜ `Invalid(Field)`）。`serialize(&Settings) -> String` は crate の中だけ（`settings_flow` が `WriteSettings` に使う）。項目の名前と値の書き方は `settings_doc.rs` の冒頭 | F4 の `load_settings`・`save_settings` の中身。APR-R-22〜APR-R-26, APR-R-31, APR-INV-2, APR-INV-7, APP-R-2（ADR-0008） |
 
 `Engine::handle` の振り分け（`engine.rs` は振り分けと `Effect` を集めることだけをする。ARC-HC）。`engine` が呼ぶのは下の流れ（`flows`）と、描画のための `frame` だけで、domain の機能を直接呼ばない（10 節の検査）：
 
@@ -245,9 +246,9 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `Mouse` | `mouse_flow` | 表示停止中は捨てる（OV-R-2）。押下の取り直し待ちの間は、ボタンの押下も離しも捨て、`mouse::apply` を呼ばない（OV-R-7、MOU-R-13）。ホイールは押し続けるものではないので通す。それ以外は `key::on_mouse` で修飾キー単独の項目を消してから（KEY-R-10）、`key::held_modifiers` を添えて `mouse::apply` を呼び、表示列に反映する（Q-MOU-14）。ダブルクリック（`MouseAction::Double`）は表示列の `rehold_newest` で 1 回目のラベルを同じ位置で置き換え、押し出されてもうなければ足す（MOU-R-15、MOU-R-16、MOU-INV-11） |
 | `Pressed` | `stop_flow`、続けて `key_flow`・`mouse_flow` | 起動・表示停止の解除・取りこぼしのときの押下の取り直し（OV-R-7、KEY-R-18、MOU-R-13。ADR-0006）。まず `stop_flow` が一覧を使うかを決める：取り直し待ちでなければ捨てる。表示停止中なら捨てる（OV-R-2）。一覧を作った時刻（`now`）が `ResyncState` の `since`（最後に待ちに入った時刻）より前なら、前の待ちのときに頼んだ古い一覧なので捨てる。それ以外は使うと返し、`ResyncState` を `Synced` にする（取り直し待ちを終える）。使うときだけ `engine` が `key_flow`・`mouse_flow` を呼び、`key::resync(&PressedKeys)`・`mouse::resync(&PressedButtons)` で追跡を OS の状態に合わせる：追跡していて一覧にないものは離したとみなして項目を一覧の時刻で離し、一覧にあって追跡していないものは `SuppressedKeys`（ボタンは `Released` のまま）にする。表示中の項目は消さない |
 | `InputLost` | `stop_flow` | 表示停止中は何もしない（追跡は表示停止に入ったときに空になり、解除のときに取り直す）。それ以外は `mouse::forget_click` でダブルクリックの 1 回目の記録を捨て（取りこぼしをまたいでまとめない。MOU-R-16）、`ResyncState` を `Awaiting { since: now }` にして `Effect::RequestPressedSnapshot` を返す（ADR-0006 の 5） |
-| `Ui` | `control_flow`、`settings_flow`（未） | `control_flow` は一時停止を切り替える（APP-R-5〜APP-R-7。反復 2 はこれだけ）。設定ウィンドウの開閉を `Engine` に持たせるかは反復 3 で決める。`Draft` の編集・プレビュー・保存は `settings_flow`（APR-R-18〜APR-R-21, APR-R-27, APR-INV-6） |
-| `SaveDone`（未） | `settings_flow` | 成功なら `EffectiveSettings` にし、失敗なら `Draft` を残して知らせる（APR-R-19, APR-R-20） |
-| `System` | `mouse_flow`、`settings_flow`（未） | `mouse_flow` は `Engine` が持つ `DoubleClickSpec` を差し替え、次のクリックから `mouse::apply` に渡す（MOU-R-16）。`settings_flow` は `Engine` が持つ `MonitorLayout` を差し替える。これは位置調整のドラッグを `placement_from_drag` で `Placement` にするときに使い（APR-R-9, APR-R-10）、位置調整中に表示先モニタが外れたら調整を取り消す（APR-R-7）。F4 で `Effect::Redraw` を返すようにする |
+| `Ui` | `control_flow`、`settings_flow` | `TogglePause` は `control_flow` が一時停止を切り替える（APP-R-5〜APP-R-7）。ほかは `settings_flow`：`OpenSettings` は `SettingsWindow::open` で、閉じていれば今の `EffectiveSettings` を `Draft` にして `OpenSettings(Settings)`、開いていれば `FocusSettings` を返す（APP-R-4、APP-R-9）。`CloseSettings` は `Draft` を捨てて `CloseSettings` を返す（APR-R-19、APP-R-10、APR-INV-6）。`EditSettings` は開いているときだけ `Draft` を置き換え、R1 は描き直さない（APR-R-18）。`SaveSettings` は `Draft` を書く値として覚え、`WriteSettings(serialize)` を返す。どれも表示状態を変えない（APP-INV-7） |
+| `SaveDone` | `settings_flow` | 成功なら書いた値を `EffectiveSettings` にして `Redraw` を返し、設定ウィンドウは開いたまま（APR-R-19）。失敗なら `Draft` も `EffectiveSettings` も変えずに `Notify(Notice::SaveFailed)` を返す（APR-R-20） |
+| `System` | `mouse_flow` | `Engine` が持つ `DoubleClickSpec` を差し替え、次のクリックから `mouse::apply` に渡す（MOU-R-16）。R1 では `Engine` は `MonitorLayout` を持たない（配置は Shell が `system::snapshot` の値で `Frame::screen` を呼ぶ）。R2 の位置調整（`placement_from_drag`。APR-R-9〜APR-R-11）で `settings_flow` が持つようにする |
 | `Tick` | `key_flow`（反復 3。続けて `engine` が表示列の `prune` を呼ぶ） | `key_flow::tick` が `key::settle_leftover` で時間の経った残ったキーの項目を足す（KEY-R-22）。消え終えた項目を表示列から除き、`Effect::Redraw` を返す（OV-R-3、KEY-R-17）。R2 でまとめの確定待ちを進める流れを足すときに、表示列の時間を進める処理も流れへ移す（14 節） |
 | `Hotkey`（R3） | `privacy_flow` | `HiddenState::toggle_manual` で手動非表示を切り替える（PRV-R-1） |
 | `HotkeyRegistered`（R3） | `privacy_flow` | 登録の結果でホットキーの登録状態（`HotkeyRegistration`）を更新する。起動時の失敗は `未登録` にして知らせ（PRV-R-26）、変更の失敗は今の登録を保つ（PRV-R-18, PRV-INV-9） |
@@ -269,14 +270,14 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | モジュール | 公開するもの（関数の形） | 守るもの |
 |---|---|---|
 | `input` | `start(main_window: HWND, wake_message: u32) -> Result<InputGuard>`：入力スレッドを作り、Raw Input の受け取りを始める。積んだら `main_window` に `wake_message` をポストして起こす。失敗したら呼び出し側が APP-R-3 で知らせて終わる。`InputGuard::drain(&self) -> impl Iterator<Item = Queued { event, at }>`：起こし済みを下ろしてから、キューが空になるまで取り出す。`InputGuard::take_lost(&self) -> bool`：取りこぼしたかを読んで下ろす（キューを空にした後で呼び、立っていたら `Event::InputLost` を渡す）。`InputGuard::request_pressed_snapshot(&self)`：OS 上で押されているキー・ボタンの一覧を入力スレッドに作らせ、`Event::Pressed` として、作った時刻を `at` にして同じキューに積ませる（入力イベントとの順序を保つ）。頼めなければ取りこぼしを立てる。`InputGuard` を落とすと Raw Input の登録を外してスレッドを待つ（ADR-0006） | OS の通知を `KeyEvent`・`MouseInput` に変える（文字 `ch` の解決、左右の入れ替えを主・副に直す OV-R-12、F2 の `classify`）。入力を止めない・変えない（KEY-R-16, KEY-INV-12, MOU-INV-4）。ADR-0004、ADR-0006 |
-| `overlay` | 目標：`create(&SystemInfo) -> Result<Overlay>`、`measure(&self, &Frame) -> Vec<Size>`、`draw(&mut self, &Frame, &Placed)`、`hide(&mut self)`。R1 の暫定：`create() -> Result<Overlay>`、`draw(&mut self, &Frame, &system::SystemInfo) -> Result<()>`（中で測り、`layout::place` で主モニタの作業領域の右下に縦に積む）、`hide(&mut self)`（14 節） | クリックを通し、フォーカスを奪わない（APR-INV-8）。何もないときは描かない（APR-R-16）。ADR-0005 |
+| `overlay` | `create() -> Result<Overlay>`、`draw(&mut self, &Frame, &MonitorLayout) -> Result<()>`（中で `Frame::screen` の文字の大きさで各項目を測って切り上げ、`Screen::place` の位置に描く。項目がなければ隠す）、`hide(&mut self)` | クリックを通し、フォーカスを奪わない（APR-INV-8）。何もないときは描かない（APR-R-16）。ADR-0005 |
 | `settings_file`（未） | `read() -> Option<Vec<u8>>`（ファイルがなければ `None`。何も書かない）、`write(&str) -> Result<()>`（一時ファイルから置き換える） | APR-R-20, APR-R-22, APR-INV-11。ADR-0008 |
 | `instance` | `acquire() -> Result<Acquired>`（`First(InstanceGuard)` ｜ `AlreadyRunning`）、`notify_running()`、`listen(main: HWND) -> Result<()>`（管理者として動くときも 2 つ目の知らせを通す）。メインのウィンドウのクラス名 `MAIN_CLASS` と知らせのメッセージ `WM_APP_SECOND_INSTANCE` | APP-R-4, APP-R-17, APP-INV-1。ADR-0009 |
 | `already_running`（暫定） | `show()`：「すでに起動しています」を所有者のないメッセージボックスで出す（同時に 1 つ）。設定ウィンドウを作ったら、設定ウィンドウを開く動きに置き換えて消す（14 節） | APP-R-4 の暫定、APP-R-17（トースト・バルーンを使わない）。ADR-0009 |
 | `tray` | `create(main: HWND, message: u32) -> Result<Tray>`、`Tray::set_look(&mut self, Look)`（`Showing` ｜ `Paused`。メニューのチェックもこれに従う）。メニューで選ばれた操作と、トレイのウィンドウが受けたブロードキャストは `Notice`（`TogglePause` ｜ `Exit` ｜ `SettingChange` ｜ `EndSession`）にして、`main` へ `message`（`WPARAM` が `Notice`）で渡す。何をするかは `event_loop` が決める。トレイの再作成（`TaskbarCreated`）でアイコンを出し直す。`Tray` を落とすとアイコンを消す。アイコンは exe のリソース（表示中は ID 1、一時停止中は ID 2。一時停止中は図柄をグレースケールにして一時停止のマークを重ねたもの）を `LoadIconMetric` で DPI に合う小さいアイコンの大きさで読む | APP-R-1, APP-R-5, APP-R-8, APP-R-13, APP-INV-2 |
 | `exit_confirm` | `ask() -> Answer`（`Exit` ｜ `Stay`）：所有者のないモーダルのタスクダイアログで「終了しますか？」と確かめ、答えを返す。すでに出ていれば新しく出さずに前面に出して `Stay`。呼ぶ側は `App`（`Engine` を含む）を借りていない所で呼ぶ。サインアウト・シャットダウンでは呼ばない（ADR-0010） | APP-R-11, APP-R-16, APP-INV-12〜APP-INV-14 |
-| `settings_window`（未） | `open`・`focus`・`close`。操作は `Event::Ui` にしてメインスレッドで `Engine` に渡す。「終了」は `exit_confirm::ask` を通す（反復 3） | APP-R-9, APP-R-15, APP-INV-5 |
-| `system` | 目標：`snapshot() -> SystemInfo`（モニタの配置と作業領域・DPI、ダブルクリックの時間と矩形）。`WM_DISPLAYCHANGE`・`WM_SETTINGCHANGE`・`WM_DPICHANGED` で取り直す。R1 の暫定：`snapshot() -> Result<SystemInfo>`（主モニタの作業領域と DPI。描くたびに読む）と `double_click() -> DoubleClickSpec`（起動時と `WM_SETTINGCHANGE` で読み、`Event::System` で渡す）（14 節） | APR-R-6〜APR-R-8, MOU-R-16。ADR-0007 |
+| `settings_window`（未） | `open`・`focus`・`close`。操作は `Event::Ui` にしてメインスレッドで `Engine` に渡す。「終了」は `exit_confirm::ask` を通す（反復 4 の後半）。`Effect::OpenSettings(Settings)` で作り、`FocusSettings` で前面に出し、`CloseSettings` で閉じる。値を変えたら `UiCommand::EditSettings`、「保存」は `SaveSettings`、「取り消し」と閉じる操作は `CloseSettings`。文字サイズの欄は `TextSize::from_input`、選んだモニタがないことの表示は `MonitorLayout::target(..).substituted`（APR-R-6）で決める | APP-R-9, APP-R-15, APP-INV-5 |
+| `system` | 目標：`snapshot() -> Result<MonitorLayout>`（接続中のモニタの識別子・作業領域・DPI）を `WM_DISPLAYCHANGE`・`WM_SETTINGCHANGE`・`WM_DPICHANGED` で取り直す。`double_click() -> DoubleClickSpec`（起動時と `WM_SETTINGCHANGE` で読み、`Event::System` で渡す）。反復 4 の実装：`snapshot()` は主モニタだけ（識別子は `GetMonitorInfoW` のデバイス名 `\\.\DISPLAYn`）で、描くたびに読む（14 節） | APR-R-6〜APR-R-8, MOU-R-16。ADR-0007 |
 | `clock` | `now() -> Millis`、`from_message_time(u32) -> Millis`（メッセージの 32 ビットの時刻を同じ 64 ビットの時計に載せる）。入力のイベント時刻と同じ時計を、巻き戻らない 64 ビットの ms にする | OV-R-5（2 つの時計を混ぜない）。ADR-0006 の 7・8 |
 | `window`（共通の部品） | `create(class, procedure, ex_style, style, parent) -> Result<HWND>`（クラスを未登録なら登録して作る）、`default_procedure` | — （各モジュールが自分のウィンドウを作る手順を 1 か所にする） |
 | `failure`（共通の部品） | `Failure`（どの手順で失敗したかと OS のエラー）、`at(step)`（`map_err(at("…"))` で手順の名前を付ける） | APP-R-3（何ができなかったかを知らせる） |
@@ -293,9 +294,9 @@ jockey（bin：Ui と Shell） ──→ jockey-app（Application） ──→ j
 ```
 
 - クレートの向きは上の一方向だけ。逆向きと循環は Cargo が拒む。`jockey` は `jockey-domain` を依存に書かない。
-- `jockey-domain` の中：各機能（`key`・`mouse`・`control`・`appearance`・`grouping`・`privacy`）が使ってよいのは `display` と `shared` だけ、`display` が使ってよいのは `shared` だけ。機能どうしは参照しない。いま実際に使うのは、`display`・`key`・`mouse` → `shared` で、`control` はどれも使わない（表示列の項目を ID でなく選ぶ関数で指すので、`mouse` は `display` を使わない）。
-- `jockey-app` の中：`engine` → `flows`・`frame`（と `event`、domain の `shared` の `Millis`）。流れ（`flows` の各モジュール）どうしは呼ばない。流れを呼ぶ順序と、前段の流れの結果で次を呼ぶかは `engine` が持つ（5.2 節）。`flows` → `item`・`settings_doc`（未）と domain の各モジュール。`item` → domain の `key`・`mouse`・`grouping`（R2）・`shared`（中身の型と表記の関数）。`frame` → `item` と domain の `display`・`shared`、F4 で `appearance`。`settings_doc` → domain の `appearance`・`grouping`・`privacy`。
-- `jockey` の中：`main` → `instance`・`event_loop`。`event_loop` → ほかのすべての Shell モジュールと `Engine`。Shell のモジュールどうしは、原則として互いを呼ばない（`event_loop` が束ねる）。例外は次の 3 つ：共通の部品（`window`・`failure`）はどのモジュールも使ってよい（状態を持たず、ほかの Shell のモジュールを呼ばない）。`input` → `clock`（入力の時刻を同じ時計に載せる。ADR-0006 の 8）。`overlay` → `system`（R1 の暫定。`draw` が作業領域と DPI を受け取る。14 節）。`tray` から `event_loop` への知らせは呼び出しではなく、メインのウィンドウへのポスト（`Notice`）で渡す。
+- `jockey-domain` の中：各機能（`key`・`mouse`・`control`・`appearance`・`grouping`・`privacy`）が使ってよいのは `display` と `shared` だけ、`display` が使ってよいのは `shared` だけ。機能どうしは参照しない。いま実際に使うのは、`display`・`key`・`mouse` → `shared` で、`control`・`appearance` はどれも使わない（表示列の項目を ID でなく選ぶ関数で指すので、`mouse` は `display` を使わない）。
+- `jockey-app` の中：`engine` → `flows`・`frame`（と `event`、`settings_doc` の `Loaded` の型、domain の `shared` の `Millis`）。流れ（`flows` の各モジュール）どうしは呼ばない。流れを呼ぶ順序と、前段の流れの結果で次を呼ぶかは `engine` が持つ（5.2 節）。`flows` → `item`・`settings_doc` と domain の各モジュール。`item` → domain の `key`・`mouse`・`grouping`（R2）・`shared`（中身の型と表記の関数）。`frame` → `item` と domain の `display`・`shared`・`appearance`。`settings_doc` → domain の `appearance`・`grouping`・`privacy`。
+- `jockey` の中：`main` → `instance`・`event_loop`。`event_loop` → ほかのすべての Shell モジュールと `Engine`。Shell のモジュールどうしは、原則として互いを呼ばない（`event_loop` が束ねる）。例外は次の 2 つ：共通の部品（`window`・`failure`）はどのモジュールも使ってよい（状態を持たず、ほかの Shell のモジュールを呼ばない）。`input` → `clock`（入力の時刻を同じ時計に載せる。ADR-0006 の 8）。`overlay` → `system`（R1 の暫定。`draw` が作業領域と DPI を受け取る。14 節）。`tray` から `event_loop` への知らせは呼び出しではなく、メインのウィンドウへのポスト（`Notice`）で渡す。
 
 ## 7. 処理の流れ
 
@@ -325,7 +326,7 @@ sequenceDiagram
     LOOP->>LOOP: Effect を実行（一覧の依頼・保存など）
     LOOP->>ENG: Redraw があれば frame(now)
     ENG-->>LOOP: Frame
-    LOOP->>OV: measure → frame::place → draw（R1 の暫定は draw(frame, system) の中で測って配置する。14 節）
+    LOOP->>OV: draw(frame, monitors)：Frame::screen → 測る → Screen::place → 描く
     LOOP->>ENG: next_deadline(now)
     ENG-->>LOOP: Some(期限) なら SetTimer、None なら KillTimer
     Note over LOOP: 期限に WM_TIMER → handle(Tick, now) → 同じく描画とタイマーの更新
@@ -356,22 +357,22 @@ sequenceDiagram
 
 起動の順序（`main` → `event_loop`）：
 
-反復 2 の実装は、2（設定ファイル）がなく、3 は `Engine::new(clock::now())`、4 は `system::double_click()` だけを渡し、5 の前にメインのウィンドウ・`instance::listen`・`overlay::create()`・`tray::create` を用意する（14 節）。
+反復 4 の実装は、2 が `settings_doc::load(None)`（`settings_file` がまだないので、ファイルがないときと同じ）、4 は `system::double_click()` だけを渡し、5 の前にメインのウィンドウ・`instance::listen`・`overlay::create()`・`tray::create` を用意する（14 節）。
 
 1. `instance::acquire`。2 つ目ならここで終わる（9 節）。
-2. `settings_file::read` → `settings_doc::parse`（9 節。未）。
-3. `Engine::new(settings, clock::now())` で `Engine` と初期の `Effect` の列を得る。`Engine` は取り直し待ちで始まり、初期の列には `RequestPressedSnapshot` がある。R3 では `RegisterHotkey(Hotkey)` もあり、その実行の結果が `Event::HotkeyRegistered` として戻る（失敗なら PRV-R-26）。
-4. `system::snapshot()` の `SystemInfo` を、最初のイベントとして `Engine::handle(Event::System(info), clock::now())` に渡し、返った `Effect` を初期の列に足す。`Engine::new` は `SystemInfo` を受け取らないので、`DoubleClickSpec` と `MonitorLayout` はこれで入る。キューの取り出しはまだ始めていないので、入力イベントはこれより後に処理される。同じ `SystemInfo` で `overlay::create` を呼ぶ。
+2. `settings_file::read` → `settings_doc::load`（9 節。`settings_file` は未）。
+3. `Engine::new(loaded, clock::now())` で `Engine` と初期の `Effect` の列を得る。`Engine` は取り直し待ちで始まり、初期の列には `RequestPressedSnapshot` がある（設定ファイルが壊れていれば `Notify(SettingsBroken)` も）。R3 では `RegisterHotkey(Hotkey)` もあり、その実行の結果が `Event::HotkeyRegistered` として戻る（失敗なら PRV-R-26）。
+4. `system::snapshot()` の `SystemInfo` を、最初のイベントとして `Engine::handle(Event::System(info), clock::now())` に渡し、返った `Effect` を初期の列に足す。`Engine::new` は `SystemInfo` を受け取らないので、`DoubleClickSpec` はこれで入る。キューの取り出しはまだ始めていないので、入力イベントはこれより後に処理される。`MonitorLayout` は `Engine` に渡さず、Shell が描くときに `overlay::draw` に渡す（5.2 節の `System`）。
 5. `input::start` で入力スレッドを始める（失敗なら APP-R-3 で知らせて終わる）。
 6. 初期の `Effect` の列を実行する。`RequestPressedSnapshot` は入力スレッドがないと頼めないので 5 の後に置く。一覧は 3 の時刻より後に作られるので、取り直し待ちを終える。
 7. メッセージループに入る。
 
 ## 9. 設定ファイル・二重起動・痕跡
 
-- 設定ファイル（ADR-0008）：起動時に `settings_file::read` → `settings_doc::parse` → `Engine::new` → `Event::System`（順序の全体は 8 節）。ファイルがなくても作らない（APR-R-22）。警告は `Effect::Notify` で知らせる（APR-R-23）。保存は `Effect::WriteSettings` → `settings_file::write`（同じフォルダの `jockey.ini.tmp` から置き換え）→ `Event::SaveDone`。
-- 二重起動（ADR-0009）：`main` の最初に `instance::acquire`。2 つ目なら `notify_running` で知らせて、終了の確認を出さずに終わる（APP-R-4, APP-R-16）。1 つ目は `event_loop` のメインのウィンドウで知らせを受け、目標では設定ウィンドウを開く（`Event` にして `Engine` に渡すかは反復 3 で決める）。設定ウィンドウを作るまでの暫定として、`already_running::show` がメッセージボックスで「すでに起動しています」と知らせる（14 節）。
+- 設定ファイル（ADR-0008）：起動時に `settings_file::read` → `settings_doc::load` → `Engine::new` → `Event::System`（順序の全体は 8 節）。ファイルがなくても作らない（APR-R-22）。壊れていたら `Effect::Notify(Notice::SettingsBroken)` で知らせる（APR-R-23。値の誤りは知らせない。APR-R-24）。保存は `Effect::WriteSettings` → `settings_file::write`（同じフォルダの `jockey.ini.tmp` から置き換え）→ `Event::SaveDone`。
+- 二重起動（ADR-0009）：`main` の最初に `instance::acquire`。2 つ目なら `notify_running` で知らせて、終了の確認を出さずに終わる（APP-R-4, APP-R-16）。1 つ目は `event_loop` のメインのウィンドウで知らせを受け、`Event::Ui(UiCommand::OpenSettings)` として `Engine` に渡す。設定ウィンドウの開閉の状態は `Engine`（`control::SettingsWindow`）が持ち、開く（`Effect::OpenSettings`）か前面に出す（`Effect::FocusSettings`）かを決める（APP-R-4、APP-R-9。トレイの「設定」と同じ入口）。設定ウィンドウを作るまでの暫定として、`already_running::show` がメッセージボックスで「すでに起動しています」と知らせる（14 節）。
 - 痕跡（NFR-4）：JocKey が書くのは exe のフォルダの `jockey.ini` と `jockey.ini.tmp` だけ。レジストリ・`%APPDATA%`・一時ファイルの置き場には書かない。レジストリの API（`Win32_System_Registry`）は `windows` の features に入れない（10 節）。Windows 自身が残す記録（トレイアイコンの表示の設定 `IconStreams`・`NotifyIconSettings`、実行の履歴など）は NFR-4 の対象外で、減らす工夫も消す手段も持たない（Q-APP-11 で決定）。トレイアイコンは `uID` で登録する（GUID は要らない）。
-- 知らせ方（APP-R-17）：Windows に記録を残させるトースト通知とトレイのバルーン通知（`Shell_NotifyIconW` の `NIF_INFO`）は使わない。知らせは JocKey 自身のウィンドウで出す：起動できないとき（APP-R-3）と二重起動の暫定の知らせはメッセージボックス、`Effect::Notify`（設定ファイルの警告 APR-R-23、保存の失敗 APR-R-20、R3 のホットキーの登録の失敗 PRV-R-26）は設定ウィンドウの中か、メッセージボックスで出す（どちらにするかは設定ウィンドウを作る反復 3 で決める）。
+- 知らせ方（APP-R-17）：Windows に記録を残させるトースト通知とトレイのバルーン通知（`Shell_NotifyIconW` の `NIF_INFO`）は使わない。知らせは JocKey 自身のウィンドウで出す：起動できないとき（APP-R-3）と二重起動の暫定の知らせはメッセージボックス、`Effect::Notify`（設定ファイルの警告 APR-R-23、保存の失敗 APR-R-20、R3 のホットキーの登録の失敗 PRV-R-26）は設定ウィンドウの中か、メッセージボックスで出す（どちらにするかは設定ウィンドウを作るときに Shell が決める。`Engine` は何を知らせるか〔`Notice`〕だけを決める）。
 
 ## 10. 境界を静的に守る方法
 
@@ -401,7 +402,7 @@ sequenceDiagram
 | Q-3（一時停止と非表示を同じ状態にするか） | `shared::StopState` の合成と、`control_flow`・`privacy_flow`。表示停止に入る・抜けるときの処理は `stop_flow` の 1 か所のまま |
 | Q-6（秒数を出し始めるまでの時間と表記） | `appearance` の `HoldThreshold` の既定値と、`shared` の `HoldSeconds` の表記 |
 | Q-APR-1（範囲と既定値） | `appearance` の値の型と `Default` |
-| Q-APR-5（壊れた設定ファイルの扱い） | `settings_doc::parse` の警告と、`settings_file`（退避するならフォルダの中に限る。APR-INV-11） |
+| Q-APR-5（壊れた設定ファイルの扱い） | `settings_doc::load` の警告と、`settings_file`（退避するならフォルダの中に限る。APR-INV-11） |
 | Q-APR-6・Q-APR-10・Q-APP-4（保存のタイミング） | `settings_flow` |
 | Q-APR-9・Q-KEY-14（同時表示数と、横での上限） | `DisplayList` の上限（実行時の値）と、`Settings` の項目 |
 | Q-APR-11（一時停止中のプレビュー） | `settings_flow` と `frame`（表示停止中の扱い） |
@@ -483,27 +484,25 @@ sequenceDiagram
 | 1 | 3 クレートの骨組みと検査（10 節）。F1 のキーの表示と F2 のクリックの表示の中心。入力スレッド（ADR-0004、ADR-0006）、オーバーレイ（ADR-0005）、トレイのアイコンとメニュー、マニフェストの埋め込み（ADR-0007） |
 | 2 | 長押しの秒数（OV-R-5）、ダブルクリック（MOU-R-16）、トレイからの一時停止・再開（APP-R-5〜APP-R-8）、取りこぼしの取り直し（`Event::InputLost`。ADR-0006 の 5）、二重起動の判定と知らせ（ADR-0009）、終了の確認（ADR-0010）、サインアウト・シャットダウンでの片付け（APP-R-16） |
 | 3 | F1 の長押しと同時押しのルール（反復 2 の後の決定）：修飾キー単独の長押しの秒数（Q-KEY-13）、長押し中の項目への同時押しのまとめ（KEY-R-21）、組み合わせの一部を離したときの残ったキーの項目（KEY-R-22。`LeftoverWait` と、その期限による `Tick`） |
+| 4（前半） | F4 の中心（R1）：domain の `appearance`（表示先のモニタ・隅・文字サイズの型、`MonitorLayout::target`、整数の `arrange`・`resolve_placement`）と `control::SettingsWindow`、app の `settings_doc`（`jockey.ini` の文書の読み書き）・`flows::settings_flow`（設定ウィンドウの開閉、`Draft` の編集・保存、保存の失敗と壊れたファイルの知らせ）・`Frame::screen`／`Screen::place`、`Engine::new(Loaded, now)`。Shell の配置を `Screen::place` に替え（`overlay::layout` を消した）、`system::snapshot` を `MonitorLayout` にした |
 
 ### 14.2 まだ作っていないもの（R1）
 
-F4（`appearance`・`settings_doc`・`flows::settings_flow`・`settings_file`・`frame::place`。表示先のモニタと隅、文字サイズ）、設定ウィンドウ（`settings_window`）と、二重起動で設定ウィンドウを開くこと（APP-R-4）、`Effect::WriteSettings`・`Effect::Notify`・`Event::SaveDone`。設定ウィンドウは反復 3 で作る。
+Shell の F4・F3 の残り（反復 4 の後半）：設定ウィンドウ（`settings_window`。表示先のモニタと隅・文字サイズ・一時停止・終了）、`settings_file`（`jockey.ini` の読み書き）、`Effect::OpenSettings`・`FocusSettings`・`CloseSettings`・`WriteSettings`・`Notify` の実行と `Event::SaveDone` の送り返し、二重起動の知らせを `Event::Ui(UiCommand::OpenSettings)` にすること（APP-R-4）、`system::snapshot` を全モニタにして変化の通知で取り直すこと。
 
 ### 14.3 暫定・簡略化
 
-| 項目 | 目標（本文） | 反復 2 までの実装 | 理由 | 目標の形にする時期 |
+| 項目 | 目標（本文） | いまの実装 | 理由 | 目標の形にする時期 |
 |---|---|---|---|---|
-| 配置の計算 | `jockey-app` の `frame::place`（`arrange`・`resolve_placement`） | Shell の `overlay::layout::place`（主モニタの作業領域の右下に、古い順に縦に積む） | 測った大きさは f32 で、配置に丸め（`ceil`・`round`）が要るが、`no_std` の `jockey-app` では f32 の丸めが使えない | F4。配置を整数（物理ピクセル）の計算にして `frame::place` へ移す |
-| `overlay` の API | `create(&SystemInfo)`・`measure`・`draw(&Frame, &Placed)`・`hide` | `create()`・`draw(&Frame, &system::SystemInfo)`（中で測って配置する）・`hide`。このため `overlay` → `system` の依存がある | 上の配置の暫定に従う | F4（上と同時） |
-| `system` | `snapshot()` がモニタの配置・作業領域・DPI とダブルクリックの値を返し、変化の通知で取り直す | `snapshot()` は主モニタの作業領域と DPI だけで、描くたびに読む。ダブルクリックの値は `double_click()` で起動時と `WM_SETTINGCHANGE` のときに読む | R1 の表示先は主モニタの右下に固定で、モニタを選ぶ機能がまだない | F4（表示先のモニタ） |
-| `Engine::new` | `new(Settings, now)` | `new(now)` | 設定ファイルがまだない | F4 |
-| 二重起動の知らせを受けた後 | 設定ウィンドウを開く（APP-R-4）。`Event::SecondInstance` にして `Engine` に渡す案 | `Event::SecondInstance` を作らず、`event_loop` が `already_running::show` でメッセージボックスを出す（反復 2 で当初のバルーン通知から替えた。Q-APP-11） | 設定ウィンドウがまだない。`Engine` に渡すか、Shell が設定ウィンドウを開くだけにするかは、設定ウィンドウの開閉の状態をどこに持つかで決まる | 反復 3。設定ウィンドウを開く形にするときに決め、`already_running` を消す |
-| トレイの見た目 | `Effect::SetTray(TrayLook)` | `Effect::SetTray` を作らず、`event_loop` が一時停止の切り替えの後に `Engine::is_paused` から `tray::Look` を決めて `set_look` を呼ぶ | 一時停止の入口がトレイの 1 つだけで、状態は `Engine` の 1 か所にある。`Effect` を足す理由がまだない | 反復 3。設定ウィンドウにも一時停止の表示が入るときに、`Effect` にするかを決める |
-| `control::AppState` | 一時停止・設定ウィンドウの開閉を持つ（終了の確認は ADR-0010 で Shell へ移した） | 一時停止だけ（`toggle_pause`・`is_paused`） | 設定ウィンドウがまだない | 反復 3 |
+| `system` | `snapshot()` が接続中のすべてのモニタの `MonitorLayout` を返し、変化の通知で取り直す | `snapshot()` は主モニタだけの `MonitorLayout` で、描くたびに読む | 表示先のモニタを選ぶ設定ウィンドウがまだない | 反復 4 の後半（設定ウィンドウ） |
+| 二重起動の知らせを受けた後 | `Event::Ui(UiCommand::OpenSettings)` を `Engine` に渡し、返る `OpenSettings`・`FocusSettings` で設定ウィンドウを開く・前面に出す（APP-R-4。反復 4 で決めた） | `event_loop` が `already_running::show` でメッセージボックスを出す（Q-APP-11） | 設定ウィンドウがまだない | 反復 4 の後半。設定ウィンドウを作ったら `already_running` を消す |
+| 設定の `Effect` | `event_loop` が `OpenSettings`・`FocusSettings`・`CloseSettings`・`WriteSettings`・`Notify` を実行し、書き込みの結果を `Event::SaveDone` で返す | 何もしない（設定ウィンドウがなく、開く操作も保存もないので届かない）。起動時は `settings_doc::load(None)` | 設定ウィンドウと `settings_file` がまだない | 反復 4 の後半 |
+| トレイの見た目 | `Effect::SetTray(TrayLook)` | `Effect::SetTray` を作らず、`event_loop` が一時停止の切り替えの後に `Engine::is_paused` から `tray::Look` を決めて `set_look` を呼ぶ | 一時停止の入口がトレイの 1 つだけで、状態は `Engine` の 1 か所にある。`Effect` を足す理由がまだない | 反復 4 の後半。設定ウィンドウにも一時停止の表示が入るときに、`Effect` にするかを決める |
 | `Tick` の処理 | 各流れが時間を進める | `key_flow::tick` が残ったキーの待ちを進め（反復 3）、表示列の `prune` は `engine` が直接呼ぶ | 表示列の時間を進める流れを作る理由がまだない | R2（まとめの確定待ちを進める流れを足すとき） |
 
 ### 14.4 実装に合わせて本文を直したもの（暫定ではない）
 
-反復 1・2 の実装で分かったことで、目標の構成そのものを改めたもの。
+反復 1〜4 の実装で分かったことで、目標の構成そのものを改めたもの。
 
 | 変更 | 理由 | 直した所 |
 |---|---|---|
@@ -516,3 +515,7 @@ F4（`appearance`・`settings_doc`・`flows::settings_flow`・`settings_file`・
 | 表示列の項目を ID ではなく選ぶ関数で指し、ダブルクリックの置き換えは `rehold_newest` で行う。`mouse` は `display` に依存しない | ID を配って覚えておく状態が要らない | 5.1・5.2・6 節 |
 | `KeyEvent::down` は Shift なし・ありの両方の文字を持ち、どちらを使うかは `key` が項目の修飾キーで選ぶ。入力スレッドは自分で Shift の押下を追わない（ADR-0004 の 8 の「入力スレッドが受けた左右 Shift」は使わなくなった） | 同時押しのまとめ（「a」に Shift を足して「A」）と残ったキーの項目（Shift を離して「a」）で、押した後に Shift の有無が変わる（KEY-R-21, KEY-R-22） | 5.1 節。ADR-0004 の 8 の記述は未修正 |
 | ダブルクリックにまとめるボタンは左・右・中だけ（内部の `DoubleButton`。X1・X2 はまとめない） | X1・X2 のダブルクリックの表記が決まっていない（Q-MOU-13 の暫定） | 5.1 節 |
+| `Engine::new(Loaded, now)`（`Settings` ではなく読み込みの結果を受け取る） | 設定ファイルが壊れていたことの知らせ（APR-R-23）を、ほかの知らせと同じく `Effect::Notify` で出すため | 5.2・8・9 節 |
+| 配置は `Frame::screen(&MonitorLayout) -> Screen` と `Screen::place(&[Size]) -> Placed`（`frame::place(&Frame, &[Size], &MonitorLayout)` の案を 2 段にした）。`overlay` は `draw(&Frame, &MonitorLayout)` の中で測って `place` を呼ぶ（`measure` を公開しない） | 測るには表示先のモニタの DPI と文字の大きさが先に要るので、表示先を決める段と位置を決める段を分けた。配置の計算は `jockey-app` にあり、`overlay` は測って描くだけ（ADR-0005 の 4 の目的は保つ） | 3・5.2・5.3・7 節 |
+| R1 では `Engine` は `MonitorLayout` を持たず、`Event::System` にも足さない | R1 で `Engine` がモニタを使う処理がない（配置は Shell が `Frame::screen` に渡す）。位置調整（R2）で要る | 5.2・8 節 |
+| 設定ウィンドウの開閉の状態は domain の `control::SettingsWindow<D>`（`D` は F4 の `Draft`）で、`settings_flow` が持つ。二重起動とトレイの「設定」は同じ `UiCommand::OpenSettings` | F3 の「同時に 1 つ・開いていれば前面に出す」（APP-R-9）と F4 の「`Draft` は開いている間だけ」（APR-INV-6）を 1 つの型で守り、domain の機能どうしは参照しない。入口で振る舞いが変わらない | 5.1・5.2・9 節 |

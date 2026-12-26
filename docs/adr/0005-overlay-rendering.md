@@ -5,6 +5,8 @@ Accepted（2026-12-25）
 
 2026-12-26 追記：反復 1・2 の実機の確認で E-RD-1 は合格、E-RD-4 は一部合格（[構成](../architecture/overview.md) の 12 節）。R1 の暫定として、配置の計算（2・4 の `frame::place`）は Shell の `overlay::layout` に置き（測った大きさは f32 で、`no_std` の `jockey-app` では f32 の丸め（`ceil`・`round`）が使えないため）、測定も `overlay::draw` の中で行っている（公開 API は `create` / `draw` / `hide`）。F4（表示先のモニタと隅）を作るときに、配置を整数の計算にして `jockey-app` の `frame::place` へ移し、`measure` を分ける（構成の 14 節）。
 
+2026-12-26 追記（反復 4）：配置を整数（物理ピクセル）の計算にして `jockey-app` へ移した（`Frame::screen(&MonitorLayout)` で表示先と文字の大きさを決め、`Screen::place(&[Size])` が位置を決める）。上の暫定の `overlay::layout` は消した。測定は公開の `measure` に分けず、`overlay::draw(&Frame, &MonitorLayout)` の中で測って切り上げ、`place` に渡す（2・4 の「配置の計算は純粋な側」は保つ。構成の 14.4）。
+
 ## Context
 - オーバーレイは、キーとマウスの表示項目を画面に重ねるウィンドウ（F1・F2・F4）。
 - 要件からの制約：

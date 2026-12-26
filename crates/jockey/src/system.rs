@@ -1,44 +1,56 @@
-//! 表示先のモニタ（主モニタ）の作業領域と DPI（ADR-0007）、ダブルクリックの判定値（MOU-R-16）。座標は物理ピクセル（PerMonitorV2）。
+//! 接続中のモニタの作業領域と DPI（ADR-0007）、ダブルクリックの判定値（MOU-R-16）。座標は物理ピクセル（PerMonitorV2）。
 
-use jockey_app::{DoubleClickSpec, Span};
+use core::num::NonZeroU32;
+
+use jockey_app::{DoubleClickSpec, Monitor, MonitorId, MonitorLayout, Rect, Span};
 use windows::Win32::Foundation::{POINT, RECT};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW,
+    MonitorFromPoint,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWORKAREA,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-};
-use windows::core::Result;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK};
+use windows::core::{Error, Result};
 
-/// 既定の DPI（倍率 1.0）。
-const BASE_DPI: f32 = 96.0;
-
-#[derive(Clone, Copy)]
-pub(crate) struct SystemInfo {
-    /// 主モニタの作業領域（タスクバーを除く）。
-    pub(crate) work_area: RECT,
-    /// DPI ÷ 96。
-    pub(crate) scale: f32,
+/// 接続中のモニタ。R1 の暫定では主モニタだけを読む（表示先のモニタを選ぶ設定ウィンドウを作るときに全モニタにする。構成 14 節）。
+pub(crate) fn snapshot() -> Result<MonitorLayout> {
+    // SAFETY: 引数だけで主モニタのハンドルを得る。
+    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    Ok(MonitorLayout::new(monitor(primary)?, Vec::new()))
 }
 
-pub(crate) fn snapshot() -> Result<SystemInfo> {
-    let mut work_area = RECT::default();
+/// モニタの識別子（デバイス名 `\\.\DISPLAYn`）・作業領域（タスクバーを除く）・DPI。
+fn monitor(handle: HMONITOR) -> Result<Monitor> {
+    let mut info = MONITORINFOEXW {
+        monitorInfo: MONITORINFO {
+            cbSize: size_of::<MONITORINFOEXW>() as u32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let (mut dpi_x, mut dpi_y) = (0, 0);
-    // SAFETY: 書き込み先の構造体と数を渡して、主モニタの作業領域と DPI を読む。
+    // SAFETY: 大きさを入れた書き込み先を渡して、モニタの情報と DPI を読む。
     unsafe {
-        SystemParametersInfoW(
-            SPI_GETWORKAREA,
-            0,
-            Some((&raw mut work_area).cast()),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
-        )?;
-        let primary = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        GetDpiForMonitor(primary, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y)?;
+        GetMonitorInfoW(handle, (&raw mut info).cast()).ok()?;
+        GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y)?;
     }
-    Ok(SystemInfo {
-        work_area,
-        scale: dpi_x as f32 / BASE_DPI,
+    let name = &info.szDevice;
+    let length = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = info.monitorInfo.rcWork;
+    let invalid = || Error::from_hresult(windows::Win32::Foundation::E_UNEXPECTED);
+    Ok(Monitor {
+        id: MonitorId::new(&String::from_utf16_lossy(&name[..length])).ok_or_else(invalid)?,
+        work_area: Rect::from_edges(left, top, right, bottom),
+        dpi: NonZeroU32::new(dpi_x).ok_or_else(invalid)?,
     })
 }
 

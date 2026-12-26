@@ -34,7 +34,10 @@ fn ov_r_7_buttons_before_snapshot_are_discarded_but_wheel_passes() {
 // OV-R-7：待ちを始める前に作った一覧は使わない
 #[test]
 fn ov_r_7_snapshot_older_than_launch_is_ignored() {
-    let (mut engine, _) = jockey_app::Engine::new(jockey_app::Millis::from_ms(100));
+    let (mut engine, _) = jockey_app::Engine::new(
+        jockey_app::settings_doc::Loaded::default(),
+        jockey_app::Millis::from_ms(100),
+    );
     engine.handle(
         Event::Pressed {
             keys: [].into_iter().collect(),

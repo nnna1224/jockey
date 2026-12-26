@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use jockey_app::settings_doc::Settings;
 use jockey_app::{Effect, MouseButton};
 
 // APP-R-2：起動直後は常に表示中
@@ -53,4 +54,38 @@ fn app_inv_6_paused_state_is_not_drawn_in_overlay() {
     let run = Run::started().toggle_pause();
     assert!(run.texts().is_empty());
     assert_eq!(run.deadline(), None, "一時停止中は描き直さない（NFR-2）");
+}
+
+// APP-R-4、APP-R-9：二重起動の知らせ（またはトレイの「設定」）で設定ウィンドウを開く。表示状態は変えない
+#[test]
+fn app_r_4_second_instance_opens_settings_window() {
+    let run = Run::started().open_settings();
+    assert_eq!(run.effects, [Effect::OpenSettings(Settings::default())]);
+    assert!(!run.is_paused(), "表示中のまま");
+    let run = run.tap_char(ch('A'), 'a');
+    assert_eq!(run.texts(), strs(&["a"]));
+}
+
+// APP-R-4、APP-R-9、APP-INV-5：開いているときに開いても新しく作らず前面に出す。一時停止中のまま
+#[test]
+fn app_r_9_open_again_focuses_existing_window() {
+    let run = Run::started()
+        .toggle_pause()
+        .open_settings()
+        .open_settings();
+    assert_eq!(run.effects, [Effect::FocusSettings]);
+    assert!(run.is_paused());
+}
+
+// APP-R-10、APP-INV-7：閉じても表示状態は変わらない（一時停止中のまま）
+#[test]
+fn app_r_10_closing_settings_keeps_display_state() {
+    let run = Run::started()
+        .toggle_pause()
+        .open_settings()
+        .close_settings();
+    assert_eq!(run.effects, [Effect::CloseSettings]);
+    assert!(run.is_paused());
+    let run = run.close_settings();
+    assert!(run.effects.is_empty(), "開いていなければ何もしない");
 }

@@ -1,8 +1,6 @@
 //! オーバーレイ：クリックを通すレイヤードウィンドウ 1 枚に、Direct2D/DirectWrite で項目を描く（ADR-0005）。
 
-mod layout;
-
-use jockey_app::Frame;
+use jockey_app::{Frame, MonitorLayout, Placed, Rect, Size};
 use windows::Win32::Foundation::{COLORREF, D2DERR_RECREATE_TARGET, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -30,17 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, Result, w};
 
-use crate::system::SystemInfo;
 use crate::window;
-use layout::{Placed, Rect};
-
-/// 見た目（DIP。表示先の DPI の倍率を掛けて物理ピクセルにする。R1 の固定値）。
-const FONT_SIZE: f32 = 24.0;
-const PADDING_X: f32 = 12.0;
-const PADDING_Y: f32 = 6.0;
-const RADIUS: f32 = 8.0;
-const GAP: f32 = 8.0;
-const MARGIN: f32 = 24.0;
+/// 背景の不透明度（R1 の固定値）。大きさと位置は `jockey_app::Screen` が決める。
 const BACKGROUND_ALPHA: f32 = 0.6;
 
 pub(crate) struct Overlay {
@@ -48,7 +37,7 @@ pub(crate) struct Overlay {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     target: ID2D1DCRenderTarget,
-    /// 倍率ごとに作り直す文字の書式。
+    /// 文字の大きさごとに作り直す文字の書式。
     format: Option<(f32, IDWriteTextFormat)>,
 }
 
@@ -106,14 +95,14 @@ fn create_target(d2d: &ID2D1Factory) -> Result<ID2D1DCRenderTarget> {
 }
 
 impl Overlay {
-    /// 項目を作業領域の右下に描いて出す。項目が無ければ隠す（ADR-0005 の 6）。
-    pub(crate) fn draw(&mut self, frame: &Frame, system: &SystemInfo) -> Result<()> {
+    /// 項目を表示先のモニタに、`Screen::place` の位置で描いて出す。項目が無ければ隠す（ADR-0005 の 4・6）。
+    pub(crate) fn draw(&mut self, frame: &Frame, monitors: &MonitorLayout) -> Result<()> {
         if frame.items.is_empty() {
             self.hide();
             return Ok(());
         }
-        let scale = system.scale;
-        let format = self.format(scale)?;
+        let screen = frame.screen(monitors);
+        let format = self.format(screen.font_size())?;
         let texts: Vec<Vec<u16>> = frame
             .items
             .iter()
@@ -121,17 +110,18 @@ impl Overlay {
             .collect();
         let sizes = texts
             .iter()
-            .map(|text| self.measure(text, &format, scale))
+            .map(|text| self.measure(text, &format))
             .collect::<Result<Vec<_>>>()?;
-        let placed = layout::place(
-            system.work_area.right,
-            system.work_area.bottom,
-            &sizes,
-            MARGIN * scale,
-            GAP * scale,
-        );
-        let surface = Surface::new(placed.width, placed.height)?;
-        self.render(&surface, &placed, &texts, frame, &format, scale)?;
+        let placed = screen.place(&sizes);
+        let surface = Surface::new(placed.window.size)?;
+        self.render(
+            &surface,
+            &placed,
+            &texts,
+            frame,
+            &format,
+            screen.corner_radius(),
+        )?;
         self.show(&surface, &placed)
     }
 
@@ -140,9 +130,10 @@ impl Overlay {
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
     }
 
-    fn format(&mut self, scale: f32) -> Result<IDWriteTextFormat> {
+    /// 文字の大きさ（物理ピクセル）ごとに作り直す書式。
+    fn format(&mut self, font_size: f32) -> Result<IDWriteTextFormat> {
         if let Some((cached, format)) = &self.format
-            && *cached == scale
+            && *cached == font_size
         {
             return Ok(format.clone());
         }
@@ -154,18 +145,18 @@ impl Overlay {
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
-                FONT_SIZE * scale,
+                font_size,
                 w!("ja-JP"),
             )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             format
         };
-        self.format = Some((scale, format.clone()));
+        self.format = Some((font_size, format.clone()));
         Ok(format)
     }
 
-    /// 背景の角丸を含む項目の大きさ。
-    fn measure(&self, text: &[u16], format: &IDWriteTextFormat, scale: f32) -> Result<(f32, f32)> {
+    /// 文字の大きさ（物理ピクセルに切り上げる。余白は `Screen::place` が足す）。
+    fn measure(&self, text: &[u16], format: &IDWriteTextFormat) -> Result<Size> {
         let mut metrics = DWRITE_TEXT_METRICS::default();
         // SAFETY: 文字列と書式からレイアウトを作り、その寸法を書き込み先に読む。
         unsafe {
@@ -173,10 +164,10 @@ impl Overlay {
                 .CreateTextLayout(text, format, f32::MAX, f32::MAX)?
                 .GetMetrics(&mut metrics)?;
         }
-        Ok((
-            metrics.widthIncludingTrailingWhitespace + 2.0 * PADDING_X * scale,
-            metrics.height + 2.0 * PADDING_Y * scale,
-        ))
+        Ok(Size {
+            width: metrics.widthIncludingTrailingWhitespace.ceil() as u32,
+            height: metrics.height.ceil() as u32,
+        })
     }
 
     fn render(
@@ -186,14 +177,15 @@ impl Overlay {
         texts: &[Vec<u16>],
         frame: &Frame,
         format: &IDWriteTextFormat,
-        scale: f32,
+        radius: u32,
     ) -> Result<()> {
         let bounds = RECT {
             left: 0,
             top: 0,
-            right: placed.width,
-            bottom: placed.height,
+            right: placed.window.size.width as i32,
+            bottom: placed.window.size.height as i32,
         };
+        let radius = radius as f32;
         let target = &self.target;
         // SAFETY: 生きている DC にターゲットを結び付け、BeginDraw〜EndDraw の間だけ描く。
         let drawn = unsafe {
@@ -202,24 +194,20 @@ impl Overlay {
             let foreground = target.CreateSolidColorBrush(&gray(1.0), None)?;
             target.BeginDraw();
             target.Clear(Some(&D2D1_COLOR_F::default())); // 透明
-            for ((item, text), rect) in frame.items.iter().zip(texts).zip(&placed.boxes) {
+            for placed_item in &placed.items {
+                let item = &frame.items[placed_item.index];
                 background.SetOpacity(BACKGROUND_ALPHA * item.opacity);
                 foreground.SetOpacity(item.opacity);
                 let rounded = D2D1_ROUNDED_RECT {
-                    rect: d2d_rect(*rect),
-                    radiusX: RADIUS * scale,
-                    radiusY: RADIUS * scale,
+                    rect: d2d_rect(placed_item.area),
+                    radiusX: radius,
+                    radiusY: radius,
                 };
                 target.FillRoundedRectangle(&rounded, &background);
-                let text_rect = d2d_rect(Rect {
-                    left: rect.left + PADDING_X * scale,
-                    top: rect.top + PADDING_Y * scale,
-                    ..*rect
-                });
                 target.DrawText(
-                    text,
+                    &texts[placed_item.index],
                     format,
-                    &text_rect,
+                    &d2d_rect(placed_item.text),
                     &foreground,
                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
                     DWRITE_MEASURING_MODE_NATURAL,
@@ -242,18 +230,19 @@ impl Overlay {
             SourceConstantAlpha: 255,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
+        let window = placed.window;
         // SAFETY: 描き終えた DC の内容を、位置・大きさと一緒に自分のウィンドウへ渡し、奪わずに出す。
         unsafe {
             UpdateLayeredWindow(
                 self.hwnd,
                 None,
                 Some(&POINT {
-                    x: placed.x,
-                    y: placed.y,
+                    x: window.x,
+                    y: window.y,
                 }),
                 Some(&SIZE {
-                    cx: placed.width,
-                    cy: placed.height,
+                    cx: window.size.width as i32,
+                    cy: window.size.height as i32,
                 }),
                 Some(surface.dc),
                 Some(&POINT::default()),
@@ -286,10 +275,10 @@ fn gray(level: f32) -> D2D1_COLOR_F {
 
 fn d2d_rect(rect: Rect) -> D2D_RECT_F {
     D2D_RECT_F {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
+        left: rect.x as f32,
+        top: rect.y as f32,
+        right: rect.right() as f32,
+        bottom: rect.bottom() as f32,
     }
 }
 
@@ -301,12 +290,12 @@ struct Surface {
 }
 
 impl Surface {
-    fn new(width: i32, height: i32) -> Result<Self> {
+    fn new(size: Size) -> Result<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
+                biWidth: size.width as i32,
+                biHeight: -(size.height as i32),
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB.0,

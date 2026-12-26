@@ -1,9 +1,11 @@
 //! シナリオのテストの道具：`Engine` に時刻つきで入力を流し、表示列を読む。
 #![allow(dead_code, unreachable_pub)]
 
+use jockey_app::settings_doc::{self, Settings};
 use jockey_app::{
     DoubleClickSpec, Effect, Engine, Event, Key, KeyEvent, MainKey, Millis, Modifier, MouseButton,
-    MouseInput, NamedKey, Point, PressedButtons, Side, Span, SystemInfo, UiCommand, WheelDirection,
+    MouseInput, NamedKey, Point, PressedButtons, SaveFailed, Side, Span, SystemInfo, UiCommand,
+    WheelDirection,
 };
 
 pub const CTRL: Key = Key::Modifier(Modifier::Ctrl, Side::Left);
@@ -31,9 +33,15 @@ pub struct Run {
 }
 
 impl Run {
-    /// 起動しただけ（押下の取り直し待ち）。
+    /// 起動しただけ（押下の取り直し待ち）。設定ファイルはない。
     pub fn launched() -> Self {
-        let (engine, effects) = Engine::new(Millis::from_ms(0));
+        Self::launched_with(None)
+    }
+
+    /// 設定ファイルの中身（`None` はファイルがない）を読んで起動しただけ。
+    pub fn launched_with(file: Option<&str>) -> Self {
+        let loaded = settings_doc::load(file.map(str::as_bytes));
+        let (engine, effects) = Engine::new(loaded, Millis::from_ms(0));
         Self {
             engine,
             now: 0,
@@ -66,6 +74,39 @@ impl Run {
     /// トレイメニューで「一時停止」を選ぶ。
     pub fn toggle_pause(self) -> Self {
         self.send(Event::Ui(UiCommand::TogglePause))
+    }
+
+    /// トレイメニューの「設定」か、二重起動の知らせ。
+    pub fn open_settings(self) -> Self {
+        self.send(Event::Ui(UiCommand::OpenSettings))
+    }
+
+    /// 設定ウィンドウの「取り消し」か、閉じる操作。
+    pub fn close_settings(self) -> Self {
+        self.send(Event::Ui(UiCommand::CloseSettings))
+    }
+
+    /// 設定ウィンドウで値を変える。
+    pub fn edit_settings(self, settings: Settings) -> Self {
+        self.send(Event::Ui(UiCommand::EditSettings(settings)))
+    }
+
+    /// 「保存」を押し、書き込みの結果を返す（`ok` が偽なら書けなかった）。`effects` は両方の Effect。
+    pub fn save_settings(self, ok: bool) -> Self {
+        let run = self.send(Event::Ui(UiCommand::SaveSettings));
+        let written = run.effects.clone();
+        let result = if ok { Ok(()) } else { Err(SaveFailed) };
+        let mut run = run.send(Event::SaveDone(result));
+        run.effects.splice(0..0, written);
+        run
+    }
+
+    /// 直前の操作で書くよう求めた設定ファイルの中身。
+    pub fn written(&self) -> Option<&str> {
+        self.effects.iter().find_map(|effect| match effect {
+            Effect::WriteSettings(text) => Some(text.as_str()),
+            _ => None,
+        })
     }
 
     /// 一時停止を解除し、何も押していない一覧が届く。

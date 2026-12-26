@@ -3,9 +3,10 @@
 use alloc::vec::Vec;
 use jockey_domain::shared::Millis;
 
-use crate::event::{Effect, Event};
-use crate::flows::{self, State, control_flow, key_flow, mouse_flow, stop_flow};
+use crate::event::{Effect, Event, UiCommand};
+use crate::flows::{self, State, control_flow, key_flow, mouse_flow, settings_flow, stop_flow};
 use crate::frame::{self, Frame};
+use crate::settings_doc::Loaded;
 
 /// 状態を持つ純粋な処理。I/O をしない。
 #[derive(Debug)]
@@ -14,9 +15,10 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// 表示中・押下の取り直し待ちで始まり、初期の `Effect` として押下の一覧を求める（APP-R-2、OV-R-7）。
-    pub fn new(now: Millis) -> (Self, Vec<Effect>) {
-        let (state, effects) = flows::start(now);
+    /// 読んだ設定で、表示中・押下の取り直し待ちで始まる。初期の `Effect` として押下の一覧を求め、設定ファイルが
+    /// 壊れていたら知らせる（APP-R-2、OV-R-7、APR-R-22、APR-R-23）。
+    pub fn new(loaded: Loaded, now: Millis) -> (Self, Vec<Effect>) {
+        let (state, effects) = flows::start(loaded, now);
         (Self { state }, effects)
     }
 
@@ -39,7 +41,17 @@ impl Engine {
                 false
             }
             Event::Ui(command) => {
-                control_flow::handle(state, command);
+                match command {
+                    UiCommand::TogglePause => control_flow::toggle_pause(state),
+                    UiCommand::OpenSettings => effects.push(settings_flow::open(state)),
+                    UiCommand::CloseSettings => effects.extend(settings_flow::close(state)),
+                    UiCommand::EditSettings(settings) => settings_flow::edit(state, settings),
+                    UiCommand::SaveSettings => effects.extend(settings_flow::save(state)),
+                }
+                false
+            }
+            Event::SaveDone(result) => {
+                effects.extend(settings_flow::save_done(state, result));
                 false
             }
             Event::System(info) => {
@@ -59,9 +71,9 @@ impl Engine {
         effects
     }
 
-    /// 描画モデル。長押しの秒数は `now` で数える（KEY-R-11）。
+    /// 描画モデル。長押しの秒数は `now` で数える（KEY-R-11）。見た目と位置はいま効いている設定（APR-INV-2）。
     pub fn frame(&self, now: Millis) -> Frame {
-        frame::build(&self.state.list, now)
+        frame::build(&self.state.list, now, &self.state.effective.appearance)
     }
 
     /// 次に描き直しが要る時刻。何も動かないときは `None`（NFR-2）。

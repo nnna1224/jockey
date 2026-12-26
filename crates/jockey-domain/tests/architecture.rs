@@ -8,7 +8,8 @@ use std::fs;
 use std::path::Path;
 
 /// モジュールと、そのモジュールが `crate::` で参照してよいモジュール。
-const ALLOWED: [(&str, &[&str]); 5] = [
+const ALLOWED: [(&str, &[&str]); 6] = [
+    ("appearance", &["shared"]),
     ("shared", &[]),
     ("display", &["shared"]),
     ("key", &["shared"]),
