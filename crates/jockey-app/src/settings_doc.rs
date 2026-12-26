@@ -9,7 +9,9 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use jockey_domain::appearance::{Anchor, AppearanceSettings, MonitorId, MonitorRef, TextSize};
+use jockey_domain::appearance::{
+    Anchor, AppearanceSettings, MonitorId, MonitorRef, PRIMARY_VALUE as PRIMARY, TextSize,
+};
 
 /// 設定ファイルに書く値のすべて（APR-R-26、APR-INV-7）。入力内容・一時停止の状態は持たない（APP-R-2）。
 /// R2 で F5 の `GroupingSetting`、R3 で F6 の `PrivacySettings` を足す。
@@ -43,7 +45,6 @@ pub enum Field {
 }
 
 const APPEARANCE: &str = "appearance";
-const PRIMARY: &str = "primary";
 const ANCHORS: [Anchor; 4] = [
     Anchor::TopLeft,
     Anchor::TopRight,
@@ -140,7 +141,7 @@ fn items(text: &str) -> Option<Vec<(&str, &str, &str)>> {
     Some(items)
 }
 
-/// 「primary」なら主モニタ、それ以外はモニタを識別する値（Windows の識別子が「primary」になることはない）。
+/// 「primary」なら主モニタ、それ以外はモニタを識別する値（`MonitorId` は「primary」にならない）。
 fn monitor(value: &str) -> Option<MonitorRef> {
     if value == PRIMARY {
         return Some(MonitorRef::Primary);

@@ -281,7 +281,7 @@ fn apr_sc_70_top_left_grows_downward() {
     assert_eq!(two.items[0].area.x, 0);
 }
 
-// APR-SC-81（APR-R-35、APR-INV-3）：縦で作業領域の高さに収まらないときは、収まるまで古い項目を描かない。
+// APR-SC-81（APR-R-35、APR-INV-3）：縦で作業領域の高さに収まらない項目に当たったら、それより古い項目を描かない。
 // 最も新しい項目は必ず描く（Q-APR-19 で決定）
 #[test]
 fn apr_sc_81_items_beyond_work_area_height_are_not_drawn() {
@@ -308,6 +308,55 @@ fn apr_sc_82_items_exactly_filling_work_area_height_are_all_drawn() {
     let placed = screen.place(&[text(100, 100), text(100, newer)]);
     assert_eq!(placed.items.len(), 2);
     assert_eq!(placed.window.size.height, 1040);
+}
+
+/// 枠の左右の余白の合計（主モニタ・既定の文字サイズ）。
+fn padding_x(screen: &jockey_app::Screen<'_>) -> u32 {
+    screen.place(&[text(100, 40)]).window.size.width - 100
+}
+
+// APR-SC-85（APR-R-35、APR-INV-3）：縦で作業領域の幅に 1 px 収まらない項目があれば、その項目と
+// それより古い項目を描かない（古い項目が幅に収まっても描かない）
+#[test]
+fn apr_sc_85_item_one_px_wider_than_work_area_and_older_are_not_drawn() {
+    let run = Run::started().fill(3);
+    let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
+    let monitors = primary_only();
+    let screen = frame.screen(&monitors);
+    let too_wide = 1920 + 1 - padding_x(&screen);
+    let placed = screen.place(&[text(100, 40), text(too_wide, 40), text(100, 40)]);
+    let indices: Vec<usize> = placed.items.iter().map(|item| item.index).collect();
+    assert_eq!(indices, [2]);
+    assert!(placed.window.x >= 0 && placed.window.right() <= 1920);
+    assert_eq!(frame.items.len(), 3, "表示列からは消さない");
+}
+
+// APR-SC-86（APR-R-35 の幅の境界）：枠の幅が作業領域の幅ちょうどなら描く
+#[test]
+fn apr_sc_86_item_exactly_as_wide_as_work_area_is_drawn() {
+    let run = Run::started().fill(2);
+    let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
+    let monitors = primary_only();
+    let screen = frame.screen(&monitors);
+    let exact = 1920 - padding_x(&screen);
+    let placed = screen.place(&[text(exact, 40), text(100, 40)]);
+    assert_eq!(placed.items.len(), 2);
+    assert_eq!((placed.window.x, placed.window.size.width), (0, 1920));
+}
+
+// APR-SC-87（APR-R-35 の例外、APR-INV-3 の例外）：最も新しい項目だけで作業領域より幅広いときは、
+// その項目だけを描き、左端を作業領域の左端に揃える
+#[test]
+fn apr_sc_87_newest_wider_than_work_area_is_drawn_alone_at_left_edge() {
+    let run = Run::started().fill(2);
+    let frame = run.engine.frame(jockey_app::Millis::from_ms(run.now));
+    let placed = frame
+        .screen(&primary_only())
+        .place(&[text(100, 40), text(2000, 40)]);
+    let indices: Vec<usize> = placed.items.iter().map(|item| item.index).collect();
+    assert_eq!(indices, [1]);
+    assert_eq!(placed.window.x, 0);
+    assert!(placed.window.bottom() <= 1040);
 }
 
 // ---- S-APR-3 文字サイズを変える ----
@@ -669,10 +718,11 @@ fn apr_r_22_written_document_reads_back_same() {
     }
 }
 
-// APR-R-22（ADR-0008）：設定ファイルの 1 行として読み戻せないモニタの識別子は作れない
+// APR-R-22（ADR-0008）：設定ファイルの 1 行として同じモニタの指定に読み戻せない識別子は作れない（「primary」は
+// 主モニタの指定に化けるので作れない。大小文字は読み取りと同じく区別し、「Primary」は作れる）
 #[test]
 fn apr_r_22_monitor_id_must_survive_a_line() {
-    for id in ["", " a", "a ", "a\nb", "a\rb", "a\tb"] {
+    for id in ["", " a", "a ", "a\nb", "a\rb", "a\tb", "primary"] {
         assert_eq!(MonitorId::new(id), None, "{id:?}");
     }
 }

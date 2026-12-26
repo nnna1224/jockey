@@ -78,7 +78,8 @@ impl Engine {
         frame::build(&self.state.list, now, &self.state.effective.appearance)
     }
 
-    /// 次に描き直しが要る時刻。何も動かないときは `None`（NFR-2）。
+    /// 次に描き直しが要る時刻。何も動かないときは `None`（NFR-2）。`Event::Tick` の後は `now` より後か `None` だが、
+    /// それ以外のイベントの後は `now` 以前を返すことがある（Shell はタイマーの待ちを 1 ms 以上に丸める）。
     pub fn next_deadline(&self, now: Millis) -> Option<Millis> {
         frame::next_deadline(&self.state.list, now)
             .into_iter()

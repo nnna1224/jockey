@@ -4,7 +4,7 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 
 - テスト名は要件 ID で始め、テストの前の注記に確かめる要件 ID を並べる（例：`// KEY-R-11, KEY-INV-15：…`）。下の表の「テスト」の列は、テスト名と注記に書いた ID から集めたもの。テストを足す・名前を変えるときは、注記の ID とこの表を一緒に直す。
 - 置き場所：仕様書ごとに対応の表の形がそろっていない（key-display.md・mouse-display.md・overview.md には表がなく、appearance.md のシナリオの表はすでに 5 列ある）ので、各仕様書に列を足さず、この 1 ファイルに置く。
-- テストの場所：`crates/jockey-app/tests/*.rs`（シナリオ）、`crates/jockey-domain/src/*.rs` の単体テスト、`crates/jockey-app/tests/properties.rs`（性質のテスト。TST-PBT の担当が表に足す）。
+- テストの場所：`crates/jockey-app/tests/*.rs`（シナリオ）、`crates/jockey-domain/src/*.rs` の単体テスト、`crates/jockey-app/tests/properties.rs`（性質のテスト PBT-1〜PBT-10 と、反例から作った例。性質は、確かめる不変条件・ルールの行に並べる）。
 
 ## 確かめ方の区分
 
@@ -14,7 +14,7 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | 自動＋手動 | 中心部分（domain・app）は自動テストで、Shell（Win32）・画面の見た目・実機の操作は下の手動の確認で確かめる |
 | 手動 | Shell の振る舞いだけで決まり、自動テストにできない。利用者が実機で確かめた（下の M-1〜M-11） |
 | 手動（未確認） | 自動テストにできず、実機でもまだ確かめていない |
-| QAS | 品質の要求（NFR）にかかわるもので、品質特性のシナリオ（TST-QAS）で測る。表の行は、その要件を測るシナリオの対象であることを示す |
+| QAS | 品質の要求（NFR）にかかわるもので、品質特性のシナリオ（TST-QAS。[quality.md](../quality.md)）で測る。表の行は、その要件を測るシナリオの対象であることを示す |
 
 ## 手動の確認（実機）
 
@@ -36,16 +36,16 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 
 ## R1 の要件と確かめ方
 
-193 件（OV-R 11、NFR 5、F1 43、F2 28、F3 32、F4 74）。自動 120、自動＋手動 33、手動 15、手動（未確認） 7、QAS 18。自動テストにできるのにテストがない要件はない。
+196 件（OV-R 11、NFR 5、F1 43、F2 28、F3 32、F4 77）。自動 123、自動＋手動 34、手動 14、手動（未確認） 7、QAS 18。自動テストにできるのにテストがない要件はない。
 
 ### 機能横断（overview.md）
 
 | ID | 確かめ方 | テスト | 手動・備考 |
 |---|---|---|---|
 | OV-R-1 | 自動 | `ov_r_1_transition_compares_stop_states` | — |
-| OV-R-2 | 自動 | `app_r_6_pause_from_tray_enters_stop`<br>`apr_sc_41_stop_removes_held_and_fading_items`<br>`ov_r_2_snapshot_while_stopped_is_discarded`<br>`ov_r_7_input_lost_while_stopped_does_nothing`<br>`ov_r_2_clear_removes_everything` | — |
-| OV-R-3 | 自動 | `ov_r_4_fade_schedules_redraws_until_gone`<br>`ov_r_3_held_item_never_fades` | — |
-| OV-R-4 | 自動＋手動 | `ov_r_4_fade_schedules_redraws_until_gone`<br>`ov_r_4_fades_linearly_after_display_time_from_release` | M-2 |
+| OV-R-2 | 自動 | `app_r_6_pause_from_tray_enters_stop`<br>`apr_sc_41_stop_removes_held_and_fading_items`<br>`ov_r_2_snapshot_while_stopped_is_discarded`<br>`ov_r_7_input_lost_while_stopped_does_nothing`<br>`ov_r_2_clear_removes_everything`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
+| OV-R-3 | 自動 | `ov_r_4_fade_schedules_redraws_until_gone`<br>`ov_r_3_held_item_never_fades`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry` | — |
+| OV-R-4 | 自動＋手動 | `ov_r_4_fade_schedules_redraws_until_gone`<br>`ov_r_4_fades_linearly_after_display_time_from_release`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed` | M-2 |
 | OV-R-5 | 自動＋手動 | `ov_r_5_hold_seconds_start_at_threshold_and_count_up_in_tenths`<br>`ov_r_5_hold_seconds_stop_at_release`<br>`ov_r_5_next_hold_change_is_threshold_then_each_tenth` | M-3 |
 | OV-R-6 | 自動 | `mou_r_12_only_combo_remains`<br>`mou_r_12_two_operations_leave_no_modifier_item` | — |
 | OV-R-7 | 自動 | `key_r_18_auto_repeat_across_stop_is_not_shown`<br>`ov_r_7_launch_requests_pressed_snapshot`<br>`ov_r_7_keys_before_snapshot_are_discarded`<br>`ov_r_7_buttons_before_snapshot_are_discarded_but_wheel_passes`<br>`ov_r_7_snapshot_older_than_launch_is_ignored`<br>`ov_r_7_input_after_resume_before_snapshot_is_discarded`<br>`ov_r_7_input_lost_awaits_snapshot`<br>`ov_r_7_input_lost_while_stopped_does_nothing`<br>`ov_r_7_key_released_while_lost_is_released_at_snapshot`<br>`ov_r_7_key_still_held_stays_tracked`<br>`ov_r_7_key_pressed_while_lost_is_suppressed`<br>`ov_r_7_modifier_released_while_lost_is_released`<br>`ov_r_7_buttons_follow_snapshot` | — |
@@ -53,11 +53,11 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | OV-R-10 | 手動（未確認） | — | E-IN-6 |
 | OV-R-11 | 手動（未確認） | — | E-IN-5 は一部合格（プログラムが送った入力は表示される。キー割り当てツールは未確認） |
 | OV-R-12 | 手動（未確認） | — | E-IN-4 |
-| NFR-1 | QAS | — | 入力を遅らせない。E-IN-2・E-IN-7 |
-| NFR-2 | QAS | `nfr_2_redraw_only_when_display_changes`<br>`nfr_2_deadline_is_display_end_then_fade_frames_then_none` | 描き直しの期限は自動テストでも確かめる。E-RD-4・E-TH-4 |
-| NFR-3 | QAS | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | domain・app がファイル・ネットワークに触れられないことは自動テストで確かめる |
-| NFR-4 | QAS | — | E-ST-1 |
-| NFR-5 | QAS | — | — |
+| NFR-1 | QAS | — | QAS-1-1・QAS-1-2。入力を遅らせない。E-IN-2・E-IN-7 |
+| NFR-2 | QAS | `nfr_2_redraw_only_when_display_changes`<br>`nfr_2_deadline_is_display_end_then_fade_frames_then_none`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry` | QAS-2-1〜QAS-2-5。描き直しの期限は自動テストでも確かめる。E-RD-4・E-TH-4 |
+| NFR-3 | QAS | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | QAS-3-1〜QAS-3-3。domain・app がファイル・ネットワークに触れられないことは自動テストで確かめる |
+| NFR-4 | QAS | — | QAS-4-1〜QAS-4-3。E-ST-1 |
+| NFR-5 | QAS | — | QAS-5-1〜QAS-5-3 |
 
 ### F1 キー入力の表示（key-display.md）
 
@@ -84,28 +84,28 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | KEY-R-19 | 自動 | `key_r_19_left_and_right_modifiers_are_the_same` | — |
 | KEY-R-20 | 自動＋手動 | `key_r_20_items_are_listed_oldest_first` | 縦だけ（横は R2）。M-2 |
 | KEY-R-21 | 自動＋手動 | `key_r_21_key_added_to_long_held_item_merges`<br>`key_r_21_merged_item_counts_from_added_key`<br>`key_r_21_merges_from_threshold_exactly`<br>`key_r_21_fast_overlap_is_not_merged`<br>`key_r_21_three_keys_merge`<br>`key_r_21_merged_item_goes_last`<br>`key_r_21_no_merge_into_pushed_out_item`<br>`key_r_21_remove_newest_held_and_held_skip_released_items` | M-4 |
-| KEY-R-22 | 自動＋手動 | `key_r_22_leftover_modifier_becomes_new_item`<br>`key_r_22_leftover_released_before_threshold_adds_nothing`<br>`key_r_22_leftover_main_key_becomes_new_item`<br>`key_r_22_leftover_of_chord`<br>`key_r_22_leftover_after_shift_release_uses_plain_char`<br>`key_r_22_leftover_modifier_item_is_replaced_by_combo`<br>`key_r_22_key_before_threshold_cancels_leftover`<br>`key_r_22_leftover_shown_in_other_held_item_is_not_added`<br>`key_r_22_no_leftover_after_modifier_and_mouse`<br>`key_r_22_modifier_added_while_waiting_restarts_and_joins`<br>`key_r_22_does_not_apply_to_modifier_only_item`<br>`key_r_23_leftover_alt_item_is_replaced_by_next_tab`<br>`key_r_23_no_leftover_when_modifier_is_shown_in_held_item` | M-4 |
+| KEY-R-22 | 自動＋手動 | `key_r_22_leftover_modifier_becomes_new_item`<br>`key_r_22_leftover_released_before_threshold_adds_nothing`<br>`key_r_22_leftover_main_key_becomes_new_item`<br>`key_r_22_leftover_of_chord`<br>`key_r_22_leftover_after_shift_release_uses_plain_char`<br>`key_r_22_leftover_modifier_item_is_replaced_by_combo`<br>`key_r_22_key_before_threshold_cancels_leftover`<br>`key_r_22_leftover_shown_in_other_held_item_is_not_added`<br>`key_r_22_no_leftover_after_modifier_and_mouse`<br>`key_r_22_modifier_added_while_waiting_restarts_and_joins`<br>`key_r_22_does_not_apply_to_modifier_only_item`<br>`key_r_23_leftover_alt_item_is_replaced_by_next_tab`<br>`key_r_23_no_leftover_when_modifier_is_shown_in_held_item`<br>`key_r_22_key_inv_19_modifier_merged_during_leftover_wait_cancels_it` | M-4 |
 | KEY-R-23 | 自動＋手動 | `key_r_23_alt_tab_three_times_shows_each_on_release`<br>`key_r_23_tapped_item_counts_from_release_without_seconds`<br>`key_r_23_leftover_alt_item_is_replaced_by_next_tab`<br>`key_r_23_win_tab`<br>`key_r_23_unpressed_release_without_modifier_shows_nothing`<br>`key_r_23_release_of_key_pressed_before_launch_is_ignored`<br>`key_r_23_suppressed_modifier_does_not_count`<br>`key_r_23_nothing_is_shown_while_stopped`<br>`key_r_23_no_leftover_when_modifier_is_shown_in_held_item` | M-5（E-IN-8） |
-| KEY-INV-1 | 自動 | `key_inv_1_expired_items_do_not_count_against_capacity` | — |
-| KEY-INV-2 | 自動 | `key_inv_2_same_modifier_is_not_duplicated` | — |
-| KEY-INV-3 | 自動 | `key_r_4_shift_only_shows_typed_char` | — |
+| KEY-INV-1 | 自動 | `key_inv_1_expired_items_do_not_count_against_capacity`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed` | — |
+| KEY-INV-2 | 自動 | `key_inv_2_same_modifier_is_not_duplicated`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed` | — |
+| KEY-INV-3 | 自動 | `key_r_4_shift_only_shows_typed_char`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed` | — |
 | KEY-INV-4 | 自動 | `key_r_5_modifier_order_is_fixed` | — |
-| KEY-INV-5 | 自動 | `key_inv_5_auto_repeat_adds_nothing` | — |
-| KEY-INV-6 | 自動 | `ov_r_7_key_still_held_stays_tracked` | — |
+| KEY-INV-5 | 自動 | `key_inv_5_auto_repeat_adds_nothing`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
+| KEY-INV-6 | 自動 | `ov_r_7_key_still_held_stays_tracked`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
 | KEY-INV-7 | 自動 | `key_r_7_modifier_added_after_combo_is_not_shown_alone` | — |
-| KEY-INV-8 | 自動 | `key_r_9_partial_release_keeps_item_and_label` | — |
+| KEY-INV-8 | 自動 | `key_r_9_partial_release_keeps_item_and_label`<br>`pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed` | — |
 | KEY-INV-9 | 自動 | `key_inv_9_modifier_held_before_launch_is_not_combined`<br>`ov_r_7_modifier_released_while_lost_is_released` | — |
-| KEY-INV-10 | 自動 | `key_r_11_hold_counts_up_seconds_in_one_item` | — |
-| KEY-INV-11 | 自動 | `key_r_15_nothing_is_shown_while_stopped` | — |
+| KEY-INV-10 | 自動 | `key_r_11_hold_counts_up_seconds_in_one_item`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry` | — |
+| KEY-INV-11 | 自動 | `key_r_15_nothing_is_shown_while_stopped`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
 | KEY-INV-12 | QAS | — | NFR-1 |
 | KEY-INV-13 | 自動＋手動 | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | Shell の側は NFR-3 の QAS |
-| KEY-INV-14 | 自動 | `key_r_10_removing_modifier_item_first_keeps_other_items` | — |
-| KEY-INV-15 | 自動 | `key_r_11_release_freezes_seconds_and_starts_display_time`<br>`key_r_11_auto_repeat_before_threshold_adds_no_seconds` | — |
+| KEY-INV-14 | 自動 | `key_r_10_removing_modifier_item_first_keeps_other_items`<br>`pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed` | — |
+| KEY-INV-15 | 自動 | `key_r_11_release_freezes_seconds_and_starts_display_time`<br>`key_r_11_auto_repeat_before_threshold_adds_no_seconds`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry` | — |
 | KEY-INV-16 | 自動 | `key_r_4_shift_only_shows_typed_char`<br>`key_r_4_caps_lock_on_follows_typed_char` | — |
-| KEY-INV-18 | 自動 | `key_r_21_merges_from_threshold_exactly` | — |
-| KEY-INV-19 | 自動 | `key_r_22_leftover_main_key_becomes_new_item` | — |
+| KEY-INV-18 | 自動 | `key_r_21_merges_from_threshold_exactly`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
+| KEY-INV-19 | 自動 | `key_r_22_leftover_main_key_becomes_new_item`<br>`key_r_22_key_inv_19_modifier_merged_during_leftover_wait_cancels_it`<br>`pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed` | — |
 | KEY-INV-20 | 自動 | `key_r_22_leftover_modifier_becomes_new_item`<br>`key_r_22_leftover_released_before_threshold_adds_nothing` | — |
-| KEY-INV-21 | 自動 | `key_r_23_tapped_item_counts_from_release_without_seconds`<br>`key_r_23_unpressed_release_without_modifier_shows_nothing` | — |
+| KEY-INV-21 | 自動 | `key_r_23_tapped_item_counts_from_release_without_seconds`<br>`key_r_23_unpressed_release_without_modifier_shows_nothing`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
 
 ### F2 マウス操作の表示（mouse-display.md）
 
@@ -121,23 +121,23 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | MOU-R-8 | 自動＋手動 | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | Shell の側は NFR-3 の QAS |
 | MOU-R-9 | 自動＋手動 | `mou_r_9_cursor_move_is_not_an_input` | 型（`MouseButton`・`MouseInput`）。Shell の振り分けは M-6 |
 | MOU-R-10 | 自動 | `mou_r_10_repress_while_fading_adds_new_label`<br>`mou_r_16_interval_boundary` | — |
-| MOU-R-11 | 自動＋手動 | `mou_r_11_wheel_directions`<br>`mou_r_11_wheel_label_disappears`<br>`mou_r_11_continuous_wheel_keeps_last_five` | M-6 |
+| MOU-R-11 | 自動＋手動 | `mou_r_11_wheel_directions`<br>`mou_r_11_wheel_label_disappears`<br>`mou_r_11_continuous_wheel_keeps_last_five`<br>`pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed` | M-6 |
 | MOU-R-12 | 自動 | `mou_r_12_only_combo_remains`<br>`mou_r_12_two_operations_leave_no_modifier_item` | — |
 | MOU-R-13 | 自動 | `mou_r_13_release_of_button_pressed_before_launch_is_ignored`<br>`mou_r_13_release_after_stop_is_ignored`<br>`ov_r_7_buttons_before_snapshot_are_discarded_but_wheel_passes` | — |
 | MOU-R-14 | 自動 | `mou_r_14_labels_share_display_list_in_order` | — |
 | MOU-R-15 | 自動 | `mou_r_15_up_to_capacity_nothing_is_removed`<br>`mou_r_15_over_capacity_removes_oldest`<br>`mou_r_15_key_item_pushes_out_label`<br>`mou_r_15_pushed_out_held_label_never_returns`<br>`mou_r_11_continuous_wheel_keeps_last_five`<br>`mou_r_16_double_after_first_label_pushed_out_is_added` | — |
 | MOU-R-16 | 自動＋手動 | `mou_r_16_second_press_within_spec_merges_into_double`<br>`mou_r_16_double_counts_display_time_from_second_release`<br>`mou_r_16_interval_boundary`<br>`mou_r_16_position_boundary`<br>`mou_r_16_other_button_between_breaks_double`<br>`mou_r_16_different_modifiers_do_not_merge`<br>`mou_r_16_same_modifiers_merge`<br>`mou_r_16_third_press_starts_new_click`<br>`mou_r_16_double_after_first_label_pushed_out_is_added`<br>`mou_r_16_q_mou_13_x_buttons_are_not_merged`<br>`mou_r_16_uses_spec_from_system`<br>`mou_r_16_click_across_stop_is_not_double`<br>`mou_r_16_click_across_input_lost_is_not_double`<br>`mou_r_16_rehold_newest_replaces_in_place_and_holds_again`<br>`mou_r_16_rehold_newest_ignores_items_already_gone` | M-6 |
 | MOU-INV-1 | 自動 | `mou_r_2_two_buttons_make_two_labels` | — |
-| MOU-INV-2 | 自動 | `mou_r_4_held_label_stays`<br>`mou_r_15_pushed_out_held_label_never_returns` | — |
-| MOU-INV-3 | 自動 | `mou_inv_3_label_keeps_modifiers_at_press`<br>`mou_r_16_different_modifiers_do_not_merge` | — |
+| MOU-INV-2 | 自動 | `mou_r_4_held_label_stays`<br>`mou_r_15_pushed_out_held_label_never_returns`<br>`pbt_3_key_inv_8_14_19_mou_inv_2_held_items_are_pressed` | — |
+| MOU-INV-3 | 自動 | `mou_inv_3_label_keeps_modifiers_at_press`<br>`mou_r_16_different_modifiers_do_not_merge`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
 | MOU-INV-4 | QAS | — | NFR-1 |
 | MOU-INV-5 | 自動＋手動 | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | Shell の側は NFR-3 の QAS |
 | MOU-INV-6 | 自動 | `mou_r_6_nothing_is_shown_while_stopped`<br>`mou_r_6_entering_stop_removes_labels`<br>`mou_r_16_click_across_stop_is_not_double` | — |
 | MOU-INV-7 | 自動＋手動 | `mou_r_9_cursor_move_is_not_an_input` | Shell の振り分けは M-6 |
-| MOU-INV-8 | 自動 | `mou_r_4_released_label_disappears_after_display_and_fade`<br>`mou_r_11_wheel_label_disappears` | — |
-| MOU-INV-9 | 自動 | `mou_r_13_release_after_stop_is_ignored` | — |
-| MOU-INV-10 | 自動 | `mou_r_15_up_to_capacity_nothing_is_removed`<br>`mou_r_15_over_capacity_removes_oldest` | — |
-| MOU-INV-11 | 自動 | `mou_r_16_second_press_within_spec_merges_into_double` | — |
+| MOU-INV-8 | 自動 | `mou_r_4_released_label_disappears_after_display_and_fade`<br>`mou_r_11_wheel_label_disappears`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_deadlines_and_expiry` | — |
+| MOU-INV-9 | 自動 | `mou_r_13_release_after_stop_is_ignored`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
+| MOU-INV-10 | 自動 | `mou_r_15_up_to_capacity_nothing_is_removed`<br>`mou_r_15_over_capacity_removes_oldest`<br>`pbt_1_key_inv_1_2_3_15_mou_inv_10_ov_r_4_frame_is_well_formed` | — |
+| MOU-INV-11 | 自動 | `mou_r_16_second_press_within_spec_merges_into_double`<br>`pbt_2_key_inv_5_6_11_18_21_mou_inv_3_9_11_ov_r_2_inputs_change_only_what_they_should` | — |
 | MOU-INV-12 | 自動 | `mou_r_16_different_modifiers_do_not_merge` | — |
 
 ### F3 アプリの操作と設定ウィンドウ（app-control.md）
@@ -163,14 +163,14 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | APP-R-18 | 手動 | — | M-7 |
 | APP-INV-1 | 手動 | — | M-9（E-SI-1 のうち同時起動・別の利用者は未確認） |
 | APP-INV-2 | 手動 | — | M-7（作り直しは APP-R-13 で未確認） |
-| APP-INV-3 | 自動 | `app_r_6_pause_from_tray_enters_stop` | — |
-| APP-INV-4 | 手動 | — | M-7（Shell が `Engine::is_paused` を読んで合わせる） |
-| APP-INV-5 | 自動 | `app_r_9_open_again_focuses_existing_window` | — |
+| APP-INV-3 | 自動 | `app_r_6_pause_from_tray_enters_stop`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
+| APP-INV-4 | 自動＋手動 | `pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | M-7（Shell が `Engine::is_paused` を読んで合わせる。`is_paused` が状態どおりなことは自動） |
+| APP-INV-5 | 自動 | `app_r_9_open_again_focuses_existing_window`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
 | APP-INV-6 | 自動 | `app_inv_6_paused_state_is_not_drawn_in_overlay` | — |
-| APP-INV-7 | 自動 | `app_r_10_closing_settings_keeps_display_state` | — |
+| APP-INV-7 | 自動 | `app_r_10_closing_settings_keeps_display_state`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
 | APP-INV-8 | 手動 | — | M-8 |
 | APP-INV-10 | 手動 | — | M-8 |
-| APP-INV-11 | 自動 | `app_r_5_setting_the_current_state_changes_nothing` | — |
+| APP-INV-11 | 自動 | `app_r_5_setting_the_current_state_changes_nothing`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
 | APP-INV-12 | 手動 | — | M-8 |
 | APP-INV-13 | 手動 | — | M-8 |
 | APP-INV-14 | 手動 | — | M-8 |
@@ -181,8 +181,8 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 
 | ID | 確かめ方 | テスト | 手動・備考 |
 |---|---|---|---|
-| APR-R-1 | 自動 | `apr_sc_1_text_size_above_range_stops_at_max`<br>`apr_sc_2_text_size_at_bounds_is_accepted` | — |
-| APR-R-2 | 自動 | `apr_r_2_non_numeric_text_size_keeps_previous` | — |
+| APR-R-1 | 自動 | `apr_sc_1_text_size_above_range_stops_at_max`<br>`apr_sc_2_text_size_at_bounds_is_accepted`<br>`pbt_9_apr_r_1_2_apr_inv_1_text_size_input_stays_in_range` | — |
+| APR-R-2 | 自動 | `apr_r_2_non_numeric_text_size_keeps_previous`<br>`pbt_9_apr_r_1_2_apr_inv_1_text_size_input_stays_in_range` | — |
 | APR-R-3 | 自動 | `apr_sc_4_bottom_right_corner_is_offset_from_work_area`<br>`apr_sc_11_resolution_change_keeps_offset`<br>`apr_r_3_each_anchor_places_its_corner` | — |
 | APR-R-4 | 自動 | `apr_sc_5_overlay_grows_away_from_anchor` | — |
 | APR-R-5 | 自動 | `apr_sc_6_overlay_is_pushed_inside_work_area` | — |
@@ -197,23 +197,23 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | APR-R-19 | 自動＋手動 | `apr_sc_29_edit_writes_file_and_applies`<br>`apr_sc_30_close_keeps_edited_value`<br>`apr_sc_80_unchanged_value_is_not_written`<br>`apr_sc_84_save_failure_after_close_is_notified` | M-10 |
 | APR-R-20 | 自動＋手動 | `apr_sc_31_failed_save_notifies_and_keeps_applied_value`<br>`apr_sc_42_43_restart_shows_what_was_saved`<br>`apr_sc_84_save_failure_after_close_is_notified` | M-10 |
 | APR-R-22 | 自動 | `apr_sc_80_unchanged_value_is_not_written`<br>`apr_sc_33_no_file_starts_with_defaults`<br>`apr_r_22_document_syntax`<br>`apr_r_22_written_document_reads_back_same`<br>`apr_r_22_monitor_id_must_survive_a_line` | — |
-| APR-R-23 | 自動 | `apr_sc_34_broken_file_starts_with_defaults_and_notifies`<br>`apr_r_23_broken_documents` | — |
-| APR-R-24 | 自動 | `apr_sc_35_out_of_range_item_alone_falls_back`<br>`apr_r_24_wrong_type_values_fall_back_per_item`<br>`apr_sc_36_missing_items_are_defaults_without_warning`<br>`apr_sc_37_unknown_items_are_ignored`<br>`apr_r_22_document_syntax` | — |
+| APR-R-23 | 自動 | `apr_sc_34_broken_file_starts_with_defaults_and_notifies`<br>`apr_r_23_broken_documents`<br>`pbt_7_apr_inv_1_2_apr_r_23_24_any_bytes_load_to_valid_settings`<br>`pbt_8_apr_r_23_24_ini_like_documents` | — |
+| APR-R-24 | 自動 | `apr_sc_35_out_of_range_item_alone_falls_back`<br>`apr_r_24_wrong_type_values_fall_back_per_item`<br>`apr_sc_36_missing_items_are_defaults_without_warning`<br>`apr_sc_37_unknown_items_are_ignored`<br>`apr_r_22_document_syntax`<br>`pbt_7_apr_inv_1_2_apr_r_23_24_any_bytes_load_to_valid_settings`<br>`pbt_8_apr_r_23_24_ini_like_documents` | — |
 | APR-R-25 | 自動 | `apr_sc_35_out_of_range_item_alone_falls_back` | — |
-| APR-R-26 | 自動 | `apr_sc_38_written_document_contains_only_settings` | — |
+| APR-R-26 | 自動 | `apr_sc_38_written_document_contains_only_settings`<br>`pbt_6_adr_0008_apr_r_26_written_document_reads_back` | — |
 | APR-R-27 | 自動＋手動 | `apr_sc_42_43_restart_shows_what_was_saved` | 終了の確認は M-8 |
 | APR-R-32 | 自動 | `apr_sc_26_newer_item_is_below_and_aligned_to_anchor_side`<br>`key_r_20_items_are_listed_oldest_first` | 縦だけ（横は R2） |
-| APR-R-35 | 自動 | `apr_sc_81_items_beyond_work_area_height_are_not_drawn`<br>`apr_sc_82_items_exactly_filling_work_area_height_are_all_drawn` | — |
-| APR-INV-1 | 自動 | `apr_inv_1_text_size_out_of_range_cannot_be_made` | — |
-| APR-INV-2 | 自動 | `apr_r_24_wrong_type_values_fall_back_per_item` | — |
-| APR-INV-3 | 自動 | `apr_sc_6_overlay_is_pushed_inside_work_area`<br>`apr_sc_81_items_beyond_work_area_height_are_not_drawn` | — |
+| APR-R-35 | 自動 | `apr_sc_81_items_beyond_work_area_height_are_not_drawn`<br>`apr_sc_82_items_exactly_filling_work_area_height_are_all_drawn`<br>`pbt_10_apr_inv_3_13_apr_r_35_placement_stays_in_work_area`<br>`apr_sc_85_item_one_px_wider_than_work_area_and_older_are_not_drawn`<br>`apr_sc_86_item_exactly_as_wide_as_work_area_is_drawn`<br>`apr_sc_87_newest_wider_than_work_area_is_drawn_alone_at_left_edge` | — |
+| APR-INV-1 | 自動 | `apr_inv_1_text_size_out_of_range_cannot_be_made`<br>`pbt_7_apr_inv_1_2_apr_r_23_24_any_bytes_load_to_valid_settings`<br>`pbt_9_apr_r_1_2_apr_inv_1_text_size_input_stays_in_range` | — |
+| APR-INV-2 | 自動 | `apr_r_24_wrong_type_values_fall_back_per_item`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model`<br>`pbt_7_apr_inv_1_2_apr_r_23_24_any_bytes_load_to_valid_settings` | — |
+| APR-INV-3 | 自動 | `apr_sc_6_overlay_is_pushed_inside_work_area`<br>`apr_sc_81_items_beyond_work_area_height_are_not_drawn`<br>`pbt_10_apr_inv_3_13_apr_r_35_placement_stays_in_work_area`<br>`apr_sc_85_item_one_px_wider_than_work_area_and_older_are_not_drawn`<br>`apr_sc_87_newest_wider_than_work_area_is_drawn_alone_at_left_edge` | — |
 | APR-INV-4 | 手動（未確認） | — | フォントがないときの置き換え（R1 のフォントは固定） |
-| APR-INV-6 | 自動 | `apr_sc_30_close_keeps_edited_value`<br>`apr_inv_6_no_edit_without_settings_window`<br>`apr_sc_42_43_restart_shows_what_was_saved` | — |
-| APR-INV-7 | 自動 | `apr_sc_38_written_document_contains_only_settings` | — |
+| APR-INV-6 | 自動 | `apr_sc_30_close_keeps_edited_value`<br>`apr_inv_6_no_edit_without_settings_window`<br>`apr_sc_42_43_restart_shows_what_was_saved`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
+| APR-INV-7 | 自動 | `apr_sc_38_written_document_contains_only_settings`<br>`pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model` | — |
 | APR-INV-8 | 手動（未確認） | — | E-RD-3 |
 | APR-INV-9 | QAS | — | NFR-1 |
 | APR-INV-11 | QAS | — | NFR-4。E-ST-1 |
-| APR-INV-13 | 自動 | `apr_sc_26_newer_item_is_below_and_aligned_to_anchor_side` | — |
+| APR-INV-13 | 自動 | `apr_sc_26_newer_item_is_below_and_aligned_to_anchor_side`<br>`pbt_10_apr_inv_3_13_apr_r_35_placement_stays_in_work_area` | — |
 | APR-SC-1 | 自動 | `apr_sc_1_text_size_above_range_stops_at_max` | — |
 | APR-SC-2 | 自動 | `apr_sc_2_text_size_at_bounds_is_accepted` | — |
 | APR-SC-4 | 自動 | `apr_sc_4_bottom_right_corner_is_offset_from_work_area` | — |
@@ -255,6 +255,9 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | APR-SC-82 | 自動 | `apr_sc_82_items_exactly_filling_work_area_height_are_all_drawn` | — |
 | APR-SC-83 | 手動 | — | M-10（欄の確定は Shell） |
 | APR-SC-84 | 自動＋手動 | `apr_sc_84_save_failure_after_close_is_notified` | M-10（閉じる前の確定とメッセージボックスは Shell） |
+| APR-SC-85 | 自動 | `apr_sc_85_item_one_px_wider_than_work_area_and_older_are_not_drawn` | — |
+| APR-SC-86 | 自動 | `apr_sc_86_item_exactly_as_wide_as_work_area_is_drawn` | — |
+| APR-SC-87 | 自動 | `apr_sc_87_newest_wider_than_work_area_is_drawn_alone_at_left_edge` | — |
 
 ## R2/R3（未実装）
 

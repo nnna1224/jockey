@@ -56,14 +56,20 @@ impl Default for TextSize {
     }
 }
 
-/// モニタを識別する値（Shell が OS から読む）。空でなく、前後に空白がなく、制御文字を含まない
-/// （設定ファイルの 1 行の値として、そのまま読み戻せる。ADR-0008）。
+/// 設定ファイルで主モニタの指定を表す値（大小文字を区別する。ADR-0008）。`MonitorId` はこの値にならない。
+pub const PRIMARY_VALUE: &str = "primary";
+
+/// モニタを識別する値（Shell が OS から読む）。空でなく、前後に空白がなく、制御文字を含まず、
+/// `PRIMARY_VALUE` でない（設定ファイルの 1 行の値として、そのまま同じモニタの指定に読み戻せる。ADR-0008）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorId(String);
 
 impl MonitorId {
     pub fn new(id: &str) -> Option<Self> {
-        let valid = !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control);
+        let valid = !id.is_empty()
+            && id.trim() == id
+            && !id.chars().any(char::is_control)
+            && id != PRIMARY_VALUE;
         valid.then(|| Self(id.into()))
     }
 
@@ -183,21 +189,24 @@ pub struct Arranged {
 }
 
 /// 縦（R1。OV-R-9）：項目を古い順に上から下へ `gap` を空けて積み、左右は基準の隅の側に揃える（APR-R-4、APR-R-17）。
-/// 高さが `max_height` に収まらないときは、収まるまで古い項目を描かない。最も新しい項目は必ず描く
+/// 新しい項目から順に積み、幅か高さが `bound` に収まらない項目に当たったら、その項目とそれより古い項目を
+/// 描かない。最も新しい項目は必ず描き、それだけで `bound` に収まらないときはその 1 項目だけを描く
 /// （APR-R-35、APR-INV-3。Q-APR-19 で決定）。
-pub fn arrange(anchor: Anchor, sizes: &[Size], gap: u32, max_height: u32) -> Arranged {
-    let mut height = 0u64;
+pub fn arrange(anchor: Anchor, sizes: &[Size], gap: u32, bound: Size) -> Arranged {
+    let (mut height, mut all_fit) = (0u64, true);
     let shown = sizes
         .iter()
         .rev()
-        .take_while(|size| {
+        .enumerate()
+        .take_while(|&(newer, size)| {
             let next =
-                height + u64::from(size.height) + if height == 0 { 0 } else { u64::from(gap) };
-            let fits = height == 0 || next <= u64::from(max_height);
-            if fits {
+                height + u64::from(size.height) + if newer == 0 { 0 } else { u64::from(gap) };
+            all_fit &= size.width <= bound.width && next <= u64::from(bound.height);
+            let drawn = newer == 0 || all_fit;
+            if drawn {
                 height = next;
             }
-            fits
+            drawn
         })
         .count();
     let skipped = sizes.len() - shown;

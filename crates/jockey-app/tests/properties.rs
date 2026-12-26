@@ -885,10 +885,13 @@ proptest! {
     /// 一時停止はトレイと設定ウィンドウのどちらでも同じ状態を変え（APP-INV-11）、設定ウィンドウは同時に 1 つで
     /// その開閉は一時停止を変えない（APP-INV-5、APP-INV-7）。設定ウィンドウを開いていないと値は変わらず、
     /// 変えた値はすぐ効いて、前と違えば設定値だけの文書を書くよう求める（APR-INV-2、APR-INV-6、APR-INV-7）。
-    /// その文書を読むと同じ値になる（ADR-0008）。
+    /// その文書を読むと同じ値になる（ADR-0008）。一時停止の状態（`Engine::is_paused`。トレイの見た目の元）は
+    /// どの操作の後もモデルどおりで（APP-INV-4）、モデルでは一時停止中は表示停止（その間の入力を無視することは
+    /// PBT-2 で確かめる。APP-INV-3）。
     #[test]
     fn pbt_5_app_inv_3_4_5_7_11_apr_inv_2_6_7_commands_follow_model(ops in ops()) {
-        run(&ops, |_, op, outcome| match &outcome.expect {
+        run(&ops, |sim, op, outcome| match &outcome.expect {
+            _ if sim.engine.is_paused() != sim.paused => panic!("{op:?}: is_paused が {} でない", sim.paused),
             Expect::Effects(expected) => assert_eq!(&outcome.effects, expected, "{op:?}"),
             Expect::Edit(None) => assert_eq!(outcome.effects, [], "{op:?}"),
             Expect::Edit(Some((settings, save_effects, expected_save))) => {
@@ -917,15 +920,16 @@ fn assert_document_has_only_settings(document: &str) {
 
 // ---- 性質：設定の文書 ----
 
-/// 設定ファイルに書ける任意のモニタの識別子。「primary」は主モニタの指定と同じ文字なので除く（下の報告）。
+/// 任意のモニタの指定。識別子は `MonitorId::new` が作れるものだけ（「primary」は作れず、「Primary」は作れる）。
 fn any_monitor() -> impl Strategy<Value = MonitorRef> {
+    let id = prop_oneof![
+        any::<String>(),
+        select(vec!["primary".to_string(), "Primary".to_string()]),
+    ];
     prop_oneof![
         Just(MonitorRef::Primary),
-        any::<String>().prop_filter_map("1 行の値にならない識別子", |id| {
-            (id != "primary")
-                .then(|| MonitorId::new(&id))
-                .flatten()
-                .map(MonitorRef::Monitor)
+        id.prop_filter_map("1 行の値にならない識別子", |id| {
+            MonitorId::new(&id).map(MonitorRef::Monitor)
         }),
     ]
 }
@@ -1151,18 +1155,16 @@ proptest! {
         for pair in placed.items.windows(2) {
             prop_assert!(pair[1].area.y >= pair[0].area.bottom(), "{:?}", placed);
         }
-        // 縦で古い項目だけが作業領域より幅広いときの扱いは仕様に決まりがない（APR-R-35 は高さだけ。報告済みの
-        // 仕様の穴。proptest-regressions の最初の種が反例）ので、描く項目がどれも幅に収まるときだけ確かめる
-        let fits_width = placed.items.iter().all(|item| item.area.size.width <= area.size.width);
-        if fits_width && newest.area.size.height <= area.size.height {
-            prop_assert!(
-                window.x >= area.x && window.y >= area.y && window.right() <= area.right() && window.bottom() <= area.bottom(),
-                "窓 {:?} が作業領域 {:?} からはみ出す：{:?}", window, area, placed
-            );
-        } else if newest.area.size.height > area.size.height {
-            prop_assert_eq!(placed.items.len(), 1);
-            prop_assert_eq!(window.y, area.y);
+        // 向きごとに：収まるなら作業領域の中、最も新しい項目だけで作業領域より大きいなら、その 1 項目だけを
+        // 描いて左端・上端を作業領域に揃える（APR-R-35 の例外）
+        let wide = newest.area.size.width > area.size.width;
+        let tall = newest.area.size.height > area.size.height;
+        if wide || tall {
+            prop_assert_eq!(placed.items.len(), 1, "{:?}", placed);
         }
+        let x_ok = if wide { window.x == area.x } else { window.x >= area.x && window.right() <= area.right() };
+        let y_ok = if tall { window.y == area.y } else { window.y >= area.y && window.bottom() <= area.bottom() };
+        prop_assert!(x_ok && y_ok, "窓 {:?} が作業領域 {:?} からはみ出す：{:?}", window, area, placed);
     }
 }
 

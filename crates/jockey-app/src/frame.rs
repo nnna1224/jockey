@@ -110,12 +110,7 @@ impl Screen<'_> {
             })
             .collect();
         let work_area = self.target.monitor.work_area;
-        let arranged = arrange(
-            self.anchor,
-            &boxes,
-            self.by_text(GAP_DIP),
-            work_area.size.height,
-        );
+        let arranged = arrange(self.anchor, &boxes, self.by_text(GAP_DIP), work_area.size);
         let window = resolve_placement(
             self.anchor,
             self.by_dpi(OFFSET_DIP),

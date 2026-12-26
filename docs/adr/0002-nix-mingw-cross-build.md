@@ -21,8 +21,8 @@ Accepted（2026-12-25）
 ## Consequences
 - 良い：ツールチェーンとリンカが `flake.lock` で固定され、環境の違いでビルドが変わらない。
 - 良い：Windows に Visual Studio（MSVC のビルドツール）を入れなくてよい。WSL の中だけでビルドから起動まで済む。
-- 良い：いまの試作の exe が取り込む DLL は `kernel32`・`user32`・`oleaut32`・`ntdll`・`msvcrt`・`userenv`・`ws2_32`・`bcryptprimitives` と API セット（`api-ms-win-core-*`）だけで、すべて Windows に標準で入っている（`objdump -p` で確認）。Direct2D・DirectWrite の `d2d1.dll`・`dwrite.dll` も標準の DLL で、`windows` クレートの `raw-dylib` で同じように取り込める見込み（ADR-0005。工程 3 の実験 E-RD-1 で確かめる）。
-- 悪い：`ws2_32.dll` は JocKey がネットワークを使わなくても Rust の std が取り込む。このため「ネットワークに送らない」（NFR-3）は取り込む DLL では示せず、ソースで `std::net` と `Win32_Networking_*` を使わないことで守る（[構成](../architecture/overview.md) の「境界を静的に守る方法」）。
+- 良い：当時の試作の exe が取り込む DLL は `kernel32`・`user32`・`oleaut32`・`ntdll`・`msvcrt`・`userenv`・`ws2_32`・`bcryptprimitives` と API セット（`api-ms-win-core-*`）だけで、すべて Windows に標準で入っている（`objdump -p` で確認）。Direct2D・DirectWrite の `d2d1.dll`・`dwrite.dll` も標準の DLL で、`windows` クレートの `raw-dylib` で同じように取り込める見込み（ADR-0005。工程 3 の実験 E-RD-1 で確かめる）。
+- 悪い：試作の exe は、JocKey がネットワークを使わなくても Rust の std の部品として `ws2_32.dll` を取り込んでいた。いまの release の exe（LTO・codegen-units 1）は取り込まない（2026-12-26 に `objdump -p` で確認。一覧は [品質特性のシナリオ](../quality.md) の QAS-2-4）が、取り込む DLL はビルドの設定や std の作りで変わりうる。このため「ネットワークに送らない」（NFR-3）は取り込む DLL だけには頼らず、ソースで `std::net` と `Win32_Networking_*` を使わないことで守る（[構成](../architecture/overview.md) の「境界を静的に守る方法」）。`tools/check-nfr.sh` はネットワークの関数を取り込まないことも確かめる。
 - 悪い：devShell は `CARGO_BUILD_TARGET` を Windows 向けにしているので、domain と app を Linux 上でテストするには `--target x86_64-unknown-linux-gnu` を付ける必要がある（ADR-0003 の `cargo test-core`）。devShell でホスト向けのビルドが通るかは工程 3 で確かめる（E-MD-1）。足りなければ flake を直す。
 - 悪い：exe にリソース（DPI 対応のマニフェストなど。ADR-0007）を埋め込むときは MinGW の `windres` を使う。devShell に `x86_64-w64-mingw32-windres` があることは確かめた（ADR-0007）。埋め込んだマニフェストが効くかは工程 3 で確かめる（E-DPI-1）。
 - 悪い：Windows 上の MSVC 向けのデバッガやプロファイラ（PDB 前提のもの）がそのままでは使えない。
