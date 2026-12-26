@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="JocKey の表示のイメージ：画面の右下に、Ctrl + C、左クリック、a 1.2秒 などの項目が縦に積まれている">
+  <!-- README 用のイメージ図（実際の画面写真ではない）。見た目は R1 の実装の既定値に合わせる：
+       白い文字・黒の背景の不透明度 70%・角丸、Yu Gothic UI SemiBold、右下の隅に古い順に上から積む。
+       大きさは文字サイズ 24 pt・DPI 96 のときの値（文字 32 px、余白 12×6、角丸 8、間隔 8、隅から 24。jockey-app の frame.rs）。 -->
+  <defs>
+    <linearGradient id="desktop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a3142"/>
+      <stop offset="1" stop-color="#151922"/>
+    </linearGradient>
+    <clipPath id="screen">
+      <rect width="960" height="540" rx="14"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#screen)">
+    <rect width="960" height="540" fill="url(#desktop)"/>
+
+    <!-- 背後のアプリのウィンドウ（ぼかした中身） -->
+    <g>
+      <rect x="56" y="44" width="640" height="392" rx="10" fill="#232938" stroke="#363e52"/>
+      <rect x="56" y="44" width="640" height="36" rx="10" fill="#2c3346"/>
+      <rect x="56" y="70" width="640" height="10" fill="#2c3346"/>
+      <circle cx="80" cy="62" r="5" fill="#4a5368"/>
+      <circle cx="98" cy="62" r="5" fill="#4a5368"/>
+      <circle cx="116" cy="62" r="5" fill="#4a5368"/>
+      <g fill="#3a4357">
+        <rect x="88" y="108" width="220" height="12" rx="6"/>
+        <rect x="88" y="138" width="420" height="12" rx="6"/>
+        <rect x="88" y="168" width="360" height="12" rx="6"/>
+        <rect x="88" y="198" width="470" height="12" rx="6"/>
+        <rect x="88" y="244" width="180" height="12" rx="6"/>
+        <rect x="88" y="274" width="400" height="12" rx="6"/>
+        <rect x="88" y="304" width="300" height="12" rx="6"/>
+      </g>
+      <rect x="88" y="334" width="250" height="12" rx="6" fill="#5b6a8f"/>
+      <rect x="336" y="328" width="3" height="24" fill="#c9d3ea"/>
+    </g>
+
+    <!-- マウスのカーソル -->
+    <path d="M540 300 l0 34 l9 -8 l7 15 l6 -3 l-7 -14 l12 0 z" fill="#ffffff" stroke="#151922" stroke-width="1.5" stroke-linejoin="round"/>
+
+    <!-- タスクバー（作業領域の外） -->
+    <rect x="0" y="500" width="960" height="40" fill="#10131a" opacity="0.92"/>
+    <g fill="#3a4357">
+      <rect x="440" y="510" width="20" height="20" rx="4"/>
+      <rect x="470" y="510" width="20" height="20" rx="4"/>
+      <rect x="500" y="510" width="20" height="20" rx="4"/>
+    </g>
+    <text x="928" y="525" text-anchor="end" fill="#8b93a7" font-size="12" font-family="'Segoe UI', 'Yu Gothic UI', sans-serif">12:34</text>
+
+    <!-- JocKey のオーバーレイ：右下の隅（作業領域の右と下から 24）に、項目を右揃えで縦に積む -->
+    <g font-family="'Yu Gothic UI', 'Yu Gothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', Meiryo, sans-serif" font-weight="600" font-size="32" fill="#ffffff" text-anchor="middle" dominant-baseline="central">
+      <!-- 最も古い項目：表示時間が過ぎてフェード中 -->
+      <g opacity="0.35">
+        <rect x="748" y="236" width="188" height="54" rx="8" fill="#000000" fill-opacity="0.7"/>
+        <text x="842" y="263">ホイール↓</text>
+      </g>
+      <rect x="760" y="298" width="176" height="54" rx="8" fill="#000000" fill-opacity="0.7"/>
+      <text x="848" y="325">Ctrl + C</text>
+      <rect x="752" y="360" width="184" height="54" rx="8" fill="#000000" fill-opacity="0.7"/>
+      <text x="844" y="387">左クリック</text>
+      <!-- 最も新しい項目：1.0 秒以上押し続けているので秒数を数え上げている -->
+      <rect x="792" y="422" width="144" height="54" rx="8" fill="#000000" fill-opacity="0.7"/>
+      <text x="864" y="449">a 1.2秒</text>
+    </g>
+  </g>
+</svg>

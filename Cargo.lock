@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "jockey"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jockey-app",
  "windows",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "jockey-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jockey-domain",
  "proptest",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "jockey-domain"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "libc"

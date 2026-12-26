@@ -11,7 +11,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 exe=target/x86_64-pc-windows-gnu/release/jockey.exe
-# QAS-2-3：exe の大きさの上限（暫定。docs/quality.md の Q-QAS-2）
+# QAS-2-3：exe の大きさの上限（docs/quality.md の Q-QAS-2 で決定）
 max_exe_bytes=1048576
 failed=0
 

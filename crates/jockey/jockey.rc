@@ -3,3 +3,31 @@
 1 ICON "../../assets/icon/jockey.ico"
 2 ICON "../../assets/icon/jockey-paused.ico"
 1 24 "jockey.exe.manifest"
+
+// 版の情報（exe のプロパティの「詳細」とタスクマネージャーの名前に出る）。
+// 版の番号は Cargo.toml の workspace の version が正で、build.rs が JOCKEY_VERSION_* として渡す。
+// ヘッダーを読まずに済むよう、定数は値で書く（0x40004 = VOS_NT_WINDOWS32、1 = VFT_APP、0x0411 = 日本語、1200 = Unicode）。
+1 VERSIONINFO
+FILEVERSION JOCKEY_VERSION_MAJOR, JOCKEY_VERSION_MINOR, JOCKEY_VERSION_PATCH, 0
+PRODUCTVERSION JOCKEY_VERSION_MAJOR, JOCKEY_VERSION_MINOR, JOCKEY_VERSION_PATCH, 0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041104B0"
+    BEGIN
+      VALUE "FileDescription", "JocKey"
+      VALUE "FileVersion", JOCKEY_VERSION
+      VALUE "ProductName", "JocKey"
+      VALUE "ProductVersion", JOCKEY_VERSION
+      VALUE "InternalName", "jockey"
+      VALUE "OriginalFilename", "jockey.exe"
+      VALUE "LegalCopyright", "Copyright (c) 2026 nnna1224. MIT License."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0411, 1200
+  END
+END

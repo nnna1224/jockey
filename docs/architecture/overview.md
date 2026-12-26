@@ -159,7 +159,7 @@ jockey/
    │  └─ tests/               # architecture.rs（engine と flows の import の検査）と、仕様書のシナリオのテスト
    │                          # （appearance.rs は F4 の R1 と設定ファイルの文書）
    └─ jockey/                 # bin（exe 1 つ）。依存：jockey-app、windows
-      ├─ build.rs  jockey.rc  jockey.exe.manifest   # マニフェストとアイコンの埋め込み（ADR-0007。Common Controls 6 は ADR-0010）。
+      ├─ build.rs  jockey.rc  jockey.exe.manifest   # マニフェスト・アイコン・版の情報（VERSIONINFO。番号は Cargo.toml の version）の埋め込み（ADR-0007。Common Controls 6 は ADR-0010）。
       │                                          # アイコン ID 1 は exe と表示中のトレイ、2 は一時停止中のトレイ
       └─ src/
          ├─ main.rs           # #![windows_subsystem = "windows"]。instance と event_loop を呼び、起動できなければ知らせるだけ
@@ -435,7 +435,7 @@ sequenceDiagram
 | E-RD-1 | `d2d1.dll`・`dwrite.dll` を gnu ターゲットでリンクして起動できるか、exe の増分 | [ADR-0005](../adr/0005-overlay-rendering.md) | 合格（反復 1。release の exe は 535,167 バイト（反復 2 で 588,458 バイト）、依存 DLL は OS 標準のものだけ） |
 | E-RD-2 | 角丸の背景・日本語・カラー絵文字が縁のにじみなく描けるか | ADR-0005 | |
 | E-RD-3 | クリックの透過、フォーカスを奪わないこと、タスクバー・Alt+Tab に出ないこと、位置調整モードのドラッグ | ADR-0005 | |
-| E-RD-4 | フェード中・長押し中の CPU と、何もないときに起きないこと | ADR-0005 | 一部合格（反復 1・2。何もしないとき 10 秒間・5 秒間×8 回の CPU 時間の差分が 0、フェードして消えるまでの 3 秒間も 0。release の作業セットは約 23 MB。長押し中の CPU は未測定） |
+| E-RD-4 | フェード中・長押し中の CPU と、何もないときに起きないこと | ADR-0005 | 合格（反復 1・2。何もしないとき 10 秒間・5 秒間×8 回の CPU 時間の差分が 0、フェードして消えるまでの 3 秒間も 0。release の作業セットは約 23 MB。長押し中の CPU は 2026-12-26 に利用者が実機で確かめ、問題なし〔品質の手順 M-3。数値の記録なし〕） |
 | E-RD-5 | OBS のキャプチャに映るか、全画面のアプリの上に出るか | ADR-0005 | |
 | E-RD-6（任意） | DirectComposition でクリックの透過と表示が両立するか | ADR-0005 | |
 | E-TH-1 | メインスレッドがメニュー・モーダルなループの中でも、入力スレッドからの起床が配られ表示が続くか | [ADR-0006](../adr/0006-threads-and-event-queue.md) | |
