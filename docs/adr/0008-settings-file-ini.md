@@ -22,7 +22,7 @@ Accepted（2026-12-25）
 ### 形式（自前の INI 風）
 - 文字コードは UTF-8。先頭の BOM はあれば読み飛ばし、書くときは付けない。
 - 行は 4 種類だけ：空行（空白だけを含む）、注釈（最初の空白でない文字が `;` か `#`）、節 `[name]`、項目 `key = value`。行の前後の空白と、`=` の前後の空白は取り除く。値は `=` の後ろの行末までで、引用符やエスケープはない。
-- 改行は CRLF と LF のどちらも読む。書くときは CRLF にする（Windows 10 1809 より前のメモ帳は LF だけの改行を正しく表示せず、NFR-5 の範囲の 1703・1709・1803 がこれに当たるため）。
+- 改行は CRLF と LF のどちらも読む。書くときは CRLF にする（Windows 10 1809 より前のメモ帳は LF だけの改行を正しく表示しない〔MS：Introducing extended line endings support in Notepad〕。NFR-5 の範囲の 1703・1709・1803 がこれに当たるため）。
 - 注釈の行を読み飛ばせるようにするのは、手編集を支えるためではなく、版の違いへの備えである。将来の版（手編集への拡張を含む）が注釈を書いても、それより古い版がファイル全体を壊れたとみなさない（APR-R-23 に当てない）。いまの JocKey は注釈を書かない。
 - 同じ節の同じ項目が 2 回あれば、後の値を使う。
 - 節と項目の名前は機能ごとに分ける（`[appearance]`・`[grouping]`・`[privacy]`）。名前の一覧と値の書き方は、工程 3 で `settings_doc` とそのテストで決め、文書にする。R1 のファイルの例：
@@ -63,3 +63,6 @@ text_size = 24
 - JSON（serde_json）：TOML と同じ依存の問題がある。開いて読めるが、注釈を書けないので、将来の手編集への拡張にも向かない。
 - レジストリ・`%APPDATA%`：フォルダの外に書くことになり、NFR-4（フォルダを消せば一度も使っていない状態に戻る）に反する。採れない。
 - `ReplaceFileW` での置き換え：置き換える先がすでにあることを前提とし、初回の保存では使えない。属性や ACL を引き継ぐ利点は、自分のフォルダの設定ファイルでは要らない。
+
+## 出典
+- Introducing extended line endings support in Notepad（Microsoft Command Line ブログ、2018-05-08）：https://devblogs.microsoft.com/commandline/extended-eol-in-notepad/ （2026-12-26 確認。それまでのメモ帳は Unix・Linux・macOS で作ったテキスト（LF だけの改行）を正しく表示できなかった。本文は「現在の Windows 10 Insider ビルドから」とだけ書き、Windows 10 1809 で出荷されたことは同じページのコメント欄の Microsoft の Rich Turner の返信による）

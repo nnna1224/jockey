@@ -1,7 +1,7 @@
 # ADR-0007 DPI への対応：アプリのマニフェストで PerMonitorV2 を宣言し exe に埋め込む
 
 ## Status
-Accepted（E-DPI-1 が不合格なら、下の代替に切り替える新しい ADR を書き、本 ADR を Superseded にする）
+Accepted（2026-12-25。E-DPI-1 が不合格なら、下の代替に切り替える新しい ADR を書き、本 ADR を Superseded にする）
 
 2026-12-26 改訂：NFR-5 の下限を Windows 10 1607 から 1703 に上げたのに合わせ、マニフェストの値を `PerMonitorV2, PerMonitor` から `PerMonitorV2` だけに改め、v1 へのフォールバックの記述・実験 E-DPI-3・未解決の「1607 での設定ウィンドウ」を除いた。
 
@@ -15,7 +15,7 @@ Accepted（E-DPI-1 が不合格なら、下の代替に切り替える新しい 
 - 主な事実：
   - Microsoft はプロセスの既定の DPI 対応をマニフェストで指定するよう勧め、API での指定は「サポートするが勧めない」。API で指定するなら最初の HWND を作る前に呼ぶ必要がある〔MS：Setting the default DPI awareness for a process〕。
   - `<dpiAwareness>` は Windows 10 1607 で導入され、順序付きの一覧を書ける（最初の値が使えない OS では次の値を使う）。1607 以降は `<dpiAwareness>` があれば `<dpiAware>` は無視される〔MS：同上〕。
-  - **Per Monitor v2 は Windows 10 1703（Creators Update）で導入され、それより前では使えない**〔MS：DPI_AWARENESS_CONTEXT〕。v2 で増えるのは、子ウィンドウへの DPI 変更の通知、非クライアント領域・メニュー・ダイアログの自動の拡大、コモンコントロールとテーマの改善〔MS：同上〕。検討資料 arch-render.md 2.2 は「PerMonitorV2 は 10 1607 以降」としていたが、本 ADR ではこの公式の記述に従う。
+  - **Per Monitor v2 は Windows 10 1703（Creators Update）で導入され、それより前では使えない**〔MS：DPI_AWARENESS_CONTEXT〕。v2 で増えるのは、子ウィンドウへの DPI 変更の通知、非クライアント領域・メニュー・ダイアログの自動の拡大、コモンコントロールとテーマの改善〔MS：同上〕。
   - NFR-5 の下限は、この事実を受けて 1607 から 1703 に上げた（利用者の決定。1607・1702 のための設定ウィンドウの対策を作らないため）。したがって対象のすべての OS で PerMonitorV2 が使える。
   - Nix の devShell に `x86_64-w64-mingw32-windres`（GNU Binutils 2.46）がある〔確認：`nix develop` で 2026-12-25〕。リソースとしてリンクし、マニフェストとして効くかは〔未確認〕。
 
@@ -60,9 +60,8 @@ Accepted（E-DPI-1 が不合格なら、下の代替に切り替える新しい 
 ## 未解決
 1. コモンコントロール v6 の依存をこのマニフェストに入れるか（設定ウィンドウを作るときに決める）。
 2. `SM_CXDOUBLECLK` を DPI に合わせて読む必要があるか（E-IN-4）。
-3. 検討資料 arch-render.md の「PerMonitorV2 は 1607 以降」という記述は公式の記述（1703）と食い違う。本 ADR は公式に従った。
 
 ## 出典
 - Setting the default DPI awareness for a process：https://learn.microsoft.com/en-us/windows/win32/hidpi/setting-the-default-dpi-awareness-for-a-process （2026-12-25 確認。マニフェスト推奨、`<dpiAwareness>` は 1607 から順序付きの一覧、API は最初の HWND の前）
 - DPI_AWARENESS_CONTEXT：https://learn.microsoft.com/en-us/windows/win32/hidpi/dpi-awareness-context （2026-12-25 確認。Per Monitor v2 は 1703 から、v2 で増える振る舞い）
-- 検討資料 arch-render.md（工程 2）の 2.2（MinGW の windres でのマニフェストの埋め込み）。
+- MinGW の windres での埋め込み（`.rc` に `1 24 "jockey.exe.manifest"`。RT_MANIFEST = 24、exe のマニフェストは ID 1）は公式の文書で確かめていない〔未確認 → E-DPI-1〕。windres が devShell にあることは `nix develop` で確かめた（2026-12-25）。

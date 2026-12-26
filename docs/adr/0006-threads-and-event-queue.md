@@ -1,10 +1,10 @@
 # ADR-0006 スレッドとイベントの受け渡し：入力スレッドとメインスレッドの 2 本
 
 ## Status
-Accepted
+Accepted（2026-12-25）
 
 ## Context
-- 入力は Raw Input の WM_INPUT で受ける（ADR-0004）。描画はレイヤードウィンドウに Direct2D で描く（ADR-0005）。状態遷移は Application の `Engine::handle(event, now)`（純粋。I/O なし）が一手に持ち、結果の `Effect` と描画モデル `Frame` を Shell が実行・描画する（検討資料 arch-modules.md の 4 節）。
+- 入力は Raw Input の WM_INPUT で受ける（ADR-0004）。描画はレイヤードウィンドウに Direct2D で描く（ADR-0005）。状態遷移は Application の `Engine::handle(event, now)`（純粋。I/O なし）が一手に持ち、結果の `Effect` と描画モデル `Frame` を Shell が実行・描画する（[構成](../architecture/overview.md) の 5.2 節・7 節）。
 - 要件からの制約：
   - NFR-1・KEY-R-16・MOU-R-7：入力から表示までの遅れを感じさせない。システム全体の入力を遅らせない。
   - NFR-2：常駐中の負担がほとんどない。何も動かないときは起きない。
@@ -14,7 +14,7 @@ Accepted
   - APP-R-16：終了の確認中も一時停止・設定ウィンドウの操作ができる（メインスレッドはモーダルなループに入りうる）。
 - 主な事実：
   - `GetMessageTime` は「システムの起動からメッセージが作られた（スレッドのキューに置かれた）時点まで」のミリ秒で、LONG の範囲で巻き戻る。差は巻き戻りを無視した引き算で取る〔MS：GetMessageTime（本 ADR 作成時に確認）〕。WM_INPUT で「入力の時刻」に当たるかは〔未確認〕（E-IN-2）。
-  - `GetTickCount` 系は約 49.7 日で巻き戻る。秒数の数え上げは同じ時計との差で行う〔検討資料 arch-input.md 3.3〕。
+  - `GetTickCount` 系は約 49.7 日で巻き戻る。秒数の数え上げは同じ時計との差で行う。`GetTickCount64` は 64 ビットで、この巻き戻りを避けるために勧められている〔MS：GetTickCount〕。
 
 ## Decision
 ### スレッド
@@ -25,15 +25,15 @@ Accepted
    - 描画・Engine・ファイル I/O はしない。
 2. **メインスレッド**（`event_loop`。プロセスの最初のスレッド）：
    - メッセージループ、トレイ、設定ウィンドウ、終了の確認、二重起動の通知、オーバーレイのウィンドウを持つ。
-   - キューから取り出したイベントを `Engine::handle(event, event.at)` に渡し、`Effect` を実行する。最後に `Engine::frame(now)` を描き（ADR-0005）、`Engine::next_deadline(now)` で `SetTimer` / `KillTimer` する。WM_TIMER では `Engine::handle(Event::Tick, now)`。
+   - キューから取り出したイベントを `Engine::handle(event, event.at)` に渡し（時刻を持たないイベントは `clock::now()`）、`Effect` を実行する。最後に `Engine::frame(now)` を描き（ADR-0005）、`Engine::next_deadline(now)` で `SetTimer` / `KillTimer` する。WM_TIMER では `Engine::handle(Event::Tick, now)`。
    - Engine とすべての Domain の状態はメインスレッドだけが持ち、ロックを使わない。
 
 ### キューと起こし方
 3. キューは `std::sync::mpsc::sync_channel(容量)` の上限付きにし、入力スレッドは `try_send` で積む（入力スレッドは決して待たない）。容量は暫定 1024 件（マウスの移動は積まないので、キーとボタンとホイールだけで数秒分以上。E-TH-2 で見直す）。
 4. 起こし方：入力スレッドは共有の `AtomicBool`（「起こし済み」）を `swap(true)` し、前の値が false のときだけメインスレッドのメッセージ専用ウィンドウへ `PostMessage(WM_APP_INPUT)` する。メインスレッドは取り出しを始める前にそれを false に戻し、キューが空になるまで取り出す。こうしてポストの数を連打の数より少なく抑える。
-   - `PostThreadMessage` ではなくウィンドウへポストする理由：メインスレッドがメニューやダイアログのモーダルなループにいても、ウィンドウ宛てのメッセージは配られる。スレッド宛てのメッセージはモーダルなループで失われうる〔検討資料外・未確認 → E-TH-1〕。
+   - `PostThreadMessage` ではなくウィンドウへポストする理由：メインスレッドがメニューやダイアログのモーダルなループにいても、ウィンドウ宛てのメッセージは配られる。スレッド宛てのメッセージはウィンドウに結び付かないので `DispatchMessage` で配られず、受け取る側が `MessageBox`・`DialogBox` などのモーダルなループにいると失われる〔MS：PostThreadMessageW〕。ウィンドウ宛てなら配られることは E-TH-1 で確かめる。
 5. **あふれたとき**：`try_send` が満杯で失敗したら、そのイベントを捨て、共有の `AtomicBool`（「取りこぼした」）を立てる。メインスレッドはキューを空にした後でそれを `swap(false)` し、立っていたら入力スレッドへ押下の一覧を依頼する。届いた `Event::Pressed` で Engine は押下の追跡を OS の状態に合わせ直す（取りこぼしの間に離したものは離したとみなし、取りこぼしの間に押したものは OV-R-7 の「受け取っていない押下」にする）。表示中の項目は消さない。古いものを捨てて新しいものを入れる方式にしないのは、捨てた中に「離した」があると押下が残り続けるため（どちらを捨てても取り直しは要る）。
-   - Engine は `Event::Pressed` を表示停止の解除時だけでなくいつでも受け付ける必要がある（Application の構成を決める別担当の ADR との約束）。
+   - Engine は `Event::Pressed` を表示停止の解除時だけでなくいつでも受け付ける必要がある。これは [構成](../architecture/overview.md) の 5.2 節の振り分けで決めてある（`Pressed` は表示停止の解除のときに限らず、いつでも `key_flow`・`mouse_flow` が受ける）。
 
 ### 時刻
 6. 時計は 1 つにする：`clock::now()` = `GetTickCount64()`（システムの起動からのミリ秒、64 ビットで実用上巻き戻らない）を Domain の `Millis` にする。
@@ -41,7 +41,7 @@ Accepted
    - さらに、`at` は直前に積んだイベントの `at` 以上・`GetTickCount64()` 以下に丸め、時刻が逆戻りしないようにする（Domain が単調な時刻を前提にできるように）。
    - E-IN-2 で WM_INPUT の `GetMessageTime` が「取り出した時刻」だと分かっても、入力スレッドは専用で詰まらないので、差は小さい見込み〔推論〕。差が大きければ ADR-0004 の代替（キーは LL フックの `time`）に移る。
 8. メインスレッドの `Tick` と描画の `now` も `clock::now()` から取る。秒数（`hold_seconds`）とダブルクリックの判定は、すべてこの時計の値どうしの差で計算する。
-9. 精度：`GetTickCount` 系の分解能は 10〜16 ms 程度〔未確認：資料なし〕。秒数は 0.1 秒刻み、ダブルクリックは既定 500 ms の窓なので足りる見込み〔推論〕。
+9. 精度：`GetTickCount` 系の分解能はシステムのタイマーの分解能で、ふつう 10〜16 ms〔MS：GetTickCount〕。秒数は 0.1 秒刻み、ダブルクリックは既定 500 ms の窓なので足りる見込み〔推論〕。
 
 ### 終わり方
 10. 終了時、メインスレッドは入力スレッドのウィンドウへ `WM_CLOSE` をポストし、入力スレッドは Raw Input の登録を外して（`RIDEV_REMOVE`）ループを抜ける。メインスレッドは join してから終わる。強制終了されても、スレッド・ウィンドウ・登録は OS が片付けるので痕跡は残らない（APP-R-17）。
@@ -68,7 +68,7 @@ Accepted
 | 上限なしのキュー（`mpsc::channel`） | 不採用 | メインスレッドが止まり続けるとメモリが増え続ける（NFR-2）。上限付きにして、あふれたら取り直す方が状態を確実に戻せる |
 | あふれたら古いイベントを捨てる | 不採用 | 捨てた中の「離した」が失われると押下が残り続ける。どのみち取り直しが要る |
 | `QueryPerformanceCounter` を時計にする | 不採用 | `GetMessageTime` と起点が違い、入力の時刻を載せる換算が増える。0.1 秒刻みには `GetTickCount64` で足りる見込み |
-| 時計の trait を作る | 不採用 | 時刻は引数（`now`）で渡すので、テストに偽物が要らない（ARC-SOLID。arch-modules.md 9 節） |
+| 時計の trait を作る | 不採用 | 時刻は引数（`now`）で渡すので、テストに偽物が要らない（ARC-SOLID。ADR-0003） |
 
 ## 工程 3 で確かめる実験
 | ID | 確かめること | 合格条件 | 落ちたら |
@@ -81,11 +81,10 @@ Accepted
 ## 未解決
 1. WM_INPUT の `GetMessageTime` が入力の時刻か取り出した時刻か（E-IN-2・E-TH-3）。
 2. キューの容量（暫定 1024）の妥当性（E-TH-2）。
-3. `Event::Pressed` をいつでも受け付けて押下の追跡を合わせ直すことを、Application（Engine）の設計に含めてもらう必要がある（別担当の ADR との確認）。
-4. 離す通知の取りこぼし（昇格ウィンドウなど）の戻し方は ADR-0004 の未解決 1（要件の Q-KEY-8・Q-MOU-10）。定期的な突き合わせを採る場合、依頼の仕組みは本 ADR の押下の一覧の依頼を使える。
-5. スレッド宛てのメッセージがモーダルなループで失われることの根拠は検討資料にない〔未確認〕（本 ADR はウィンドウ宛てにするので、確認は E-TH-1 で足りる）。
+3. 離す通知の取りこぼし（昇格ウィンドウなど）の戻し方は ADR-0004 の未解決 1（要件の Q-KEY-8・Q-MOU-10）。定期的な突き合わせを採る場合、依頼の仕組みは本 ADR の押下の一覧の依頼を使える。
 
 ## 出典
-- 検討資料 arch-modules.md（工程 2）の 4 節（処理の流れ・スレッド・キュー）、9 節（trait を作らない）。
-- 検討資料 arch-input.md（工程 2）の 3.2・3.3・4.2。
+- [構成](../architecture/overview.md) の 5.2 節（`Engine` の公開 API と振り分け）・7 節（処理の流れ）・8 節（スレッドとキュー）。Raw Input が非同期に届くことの根拠は ADR-0004 の出典（RAWINPUTDEVICE）。
 - GetMessageTime：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagetime （2026-12-25 確認）
+- GetTickCount：https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount （2026-12-26 確認。DWORD なので 49.7 日で 0 に戻り、避けるには `GetTickCount64` を使う。分解能はシステムのタイマーの分解能で、ふつう 10〜16 ms）
+- PostThreadMessageW：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-postthreadmessagew （2026-12-26 確認。スレッド宛てのメッセージはウィンドウに結び付かず、受け取る側が `MessageBox`・`DialogBox` などのモーダルなループにいると失われる）

@@ -1,7 +1,7 @@
 # ADR-0004 キーボード・マウス入力の受け取り方：Raw Input（RIDEV_INPUTSINK）
 
 ## Status
-Accepted（工程 3 の実験 E-IN-1〜E-IN-5 のどれかが「代替に切り替える条件」に当たったら、キーだけを WH_KEYBOARD_LL にする新しい ADR を書き、本 ADR を Superseded にする）
+Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 のどれかが「代替に切り替える条件」に当たったら、キーだけを WH_KEYBOARD_LL にする新しい ADR を書き、本 ADR を Superseded にする）
 
 ## Context
 - JocKey はどのアプリが前面にあっても、キーとマウスの押下・離し・ホイールを受け取る必要がある（F1・F2）。
@@ -16,7 +16,7 @@ Accepted（工程 3 の実験 E-IN-1〜E-IN-5 のどれかが「代替に切り�
   - OV-R-10：管理者として動くアプリが前面のときは表示されないことを制約として受け入れ、JocKey は自分から管理者の権限を求めない。
   - OV-R-11：プログラムが送った入力も表示し、キー割り当てツール使用時は割り当て後のキーを出す。
   - OV-R-12：マウスの左右を入れ替えていても、主ボタンを「左クリック」、副ボタンを「右クリック」と出す。
-- 全体の入力を受ける手段は、低レベルフック（WH_KEYBOARD_LL / WH_MOUSE_LL）と Raw Input の 2 つ。比較は検討資料 arch-input.md（工程 2）による。主な事実：
+- 全体の入力を受ける手段は、低レベルフック（WH_KEYBOARD_LL / WH_MOUSE_LL）と Raw Input の 2 つ。比べた主な事実（出典は末尾）：
   - LL フックはシステムが導入スレッドの応答を待つ同期呼び出しで、詰まるとシステムの入力が止まる。タイムアウトすると Windows 7 以降は黙って外され、アプリは知る手段がない。Microsoft は多くの場合 Raw Input を勧めている〔MS：LowLevelKeyboardProc〕。
   - Raw Input（RIDEV_INPUTSINK）は前面でなくても WM_INPUT が非同期にポストされる〔MS：RAWINPUTDEVICE〕。RAWKEYBOARD に時刻の欄はない〔MS：RAWKEYBOARD〕。
   - どちらもオートリピートを示すフラグを持たない〔MS〕。
@@ -101,5 +101,15 @@ Accepted（工程 3 の実験 E-IN-1〜E-IN-5 のどれかが「代替に切り�
 7. セキュリティソフトの誤検知の程度〔未確認〕。
 
 ## 出典
-検討資料 arch-input.md（工程 2）の参照（Microsoft Learn、2026-12-25 確認）：LowLevelKeyboardProc、KBDLLHOOKSTRUCT、MSLLHOOKSTRUCT、SetWindowsHookExW、ToUnicodeEx、GetKeyboardLayout、RAWINPUTDEVICE、RAWKEYBOARD、About Mouse Input、Security Considerations for Assistive Technologies。RAWMOUSE の `usButtonFlags` / `usButtonData` の詳細は検討資料で未取得〔未確認〕。
-- ToUnicodeEx：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-tounicodeex （2026-12-26 確認。wFlags の bit 2 は「keyboard state is not changed (Windows 10, version 1607 and newer)」）
+Microsoft Learn（2026-12-25 確認。ToUnicodeEx と RAWMOUSE は 2026-12-26 に確認し直した）。括弧の中は本 ADR が根拠にした記述の要点。
+- LowLevelKeyboardProc：https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc （導入スレッドへの同期の呼び出しで、導入スレッドにメッセージループが要る。`LowLevelHooksTimeout` を過ぎると次のフックへ渡され、Windows 7 以降は黙って外される。1709 以降はタイムアウトの上限が 1000 ms。多くの場合 Raw Input を勧める）
+- KBDLLHOOKSTRUCT：https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-kbdllhookstruct （`time` は `GetMessageTime` と同じ時刻。注入の印 `LLKHF_INJECTED`。リピートの印はない）
+- MSLLHOOKSTRUCT：https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct （`time`・`mouseData`・`LLMHF_*`）
+- SetWindowsHookExW：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw （LL フックはグローバルだけ。WH_KEYBOARD などのグローバルフックは DLL を他のプロセスに読み込ませる）
+- ToUnicodeEx：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-tounicodeex （wFlags の bit 2 は「keyboard state is not changed (Windows 10, version 1607 and newer)」。状態配列の Caps Lock はトグルのビットだけを見る。デッドキーで負を返す。bit 2 を立てないとカーネルのキーボードの状態を変えうる）
+- GetKeyboardLayout：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getkeyboardlayout （スレッドごとの配列）
+- RAWINPUTDEVICE：https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice （`RIDEV_INPUTSINK` は前面でなくても受け取り、`hwndTarget` が要る）
+- RAWKEYBOARD：https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawkeyboard （`MakeCode`・`Flags`・`VKey`。時刻の欄もリピートの印もない）
+- RAWMOUSE：https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse （`usButtonFlags` は `RI_MOUSE_BUTTON_1`〜`5` の DOWN / UP と `RI_MOUSE_WHEEL`・`RI_MOUSE_HWHEEL`。ホイールのとき `usButtonData` は符号付きの回転量で、WHEEL_DELTA（120）に達するまで足し合わせてよい）
+- Mouse Input Overview：https://learn.microsoft.com/en-us/windows/win32/inputdev/about-mouse-input （ダブルクリックの判定は時間と矩形）
+- Security Considerations for Assistive Technologies：https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-securityoverview （uiAccess=true は署名と安全な場所へのインストールが要る）

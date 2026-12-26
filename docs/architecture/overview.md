@@ -12,7 +12,7 @@ JocKey（押したキーとマウス操作を画面に重ねて表示する Wind
 |---|---|
 | NFR-1 速度 | 入力は Raw Input で受け、システムの入力を同期で待たせない（ADR-0004）。受け取りは専用の入力スレッドで行い、メインスレッドが描画中やメニューの中でも受け取りが止まらない（ADR-0006）。`Engine` は I/O を持たない純粋な処理で、1 イベントの処理は短い |
 | NFR-2 軽量 | 何も動いていないときはタイマーを止め、メインスレッドは眠る（`Engine::next_deadline` が `None`。7 節）。マウスの移動だけのイベントは入力スレッドで捨てる（MOU-INV-7）。依存 DLL は Windows 標準だけで、exe は 1 つ（ADR-0002、ADR-0005） |
-| NFR-3 安全 | 入力内容を処理して状態に持つのは domain と app だけで、両クレートは `no_std` で依存もないので、ファイルにもネットワークにも触れられない（ADR-0003）。Shell の `input` とキューは入力をメモリ上で渡すだけ。Shell でファイルに触れるのは `settings_file` だけで、書くのは `Settings` だけ（ADR-0008、APR-INV-7。10 節の検査） |
+| NFR-3 安全 | 入力内容を処理して状態に持つのは domain と app だけで、両クレートは `no_std` で、domain は依存なし、app の依存は domain だけなので、ファイルにもネットワークにも触れられない（ADR-0003）。Shell の `input` とキューは入力をメモリ上で渡すだけ。Shell でファイルに触れるのは `settings_file` だけで、書くのは `Settings` だけ（ADR-0008、APR-INV-7。10 節の検査） |
 | NFR-4 痕跡を残さない | JocKey が書くのは exe のフォルダの `jockey.ini` と保存中の `jockey.ini.tmp` だけ（ADR-0008）。二重起動の判定は実行中だけのミューテックスとウィンドウで行う（ADR-0009、APP-R-17）。Windows 自身が記録するもの（Q-APP-11）は 9 節 |
 | NFR-5 対応する OS | Windows 10 1703 以降と Windows 11 の x64。この下限は PerMonitorV2（1703 から。ADR-0007）から来る。キーの文字を求める `ToUnicodeEx` の「キーボードの状態を変えない」指定（1607 から。ADR-0004）は、この範囲のすべての OS で使える |
 
@@ -82,7 +82,7 @@ flowchart TB
     end
     subgraph app["jockey-app（no_std・純粋）"]
         engine["engine<br/>Engine（流れだけ）"]
-        flows["flows<br/>key / mouse / control / settings / privacy（R3）"]
+        flows["flows<br/>key / mouse / control / settings / stop / privacy（R3）"]
         item["item"]
         frame["frame"]
         settings_doc["settings_doc"]
@@ -137,7 +137,7 @@ jockey/
    ├─ jockey-app/             # lib。#![no_std] + alloc、#![forbid(unsafe_code)]。依存：jockey-domain
    │  ├─ src/lib.rs           # 公開の窓口（5.2 節）
    │  ├─ src/engine.rs        # 束ねる上位：Event を flows へ振り分け、Effect を集めるだけ
-   │  ├─ src/flows/           # key_flow, mouse_flow, control_flow, settings_flow, privacy_flow（R3）
+   │  ├─ src/flows/           # key_flow, mouse_flow, control_flow, settings_flow, stop_flow, privacy_flow（R3）
    │  ├─ src/item.rs          # 表示列の中身 enum Item
    │  ├─ src/frame.rs         # 描画モデル Frame と配置 place
    │  ├─ src/settings_doc.rs  # 設定ファイルの文書 ⇔ Settings（ADR-0008）
@@ -166,7 +166,7 @@ jockey/
 
 | 機能 | domain | app | Shell |
 |---|---|---|---|
-| 共有 | `shared`、`display` | `engine`、`item`、`frame` | `event_loop`、`clock`、`system` |
+| 共有 | `shared`、`display` | `engine`、`item`、`frame`、`flows::stop_flow`（表示停止に入る・抜ける） | `event_loop`、`clock`、`system` |
 | F1 キー表示 | `key` | `flows::key_flow` | `input`、`overlay` |
 | F2 マウス表示 | `mouse` | `flows::mouse_flow` | `input`、`overlay` |
 | F3 アプリ操作 | `control` | `flows::control_flow` | `tray`、`settings_window`、`exit_confirm`、`instance` |
@@ -213,7 +213,7 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `frame::place(&Frame, &[Size], &MonitorLayout) -> Placed`：描画が測った各項目の大きさから、`arrange` と `resolve_placement` で窓の矩形と各項目の位置を決める | APR-R-3〜APR-R-8, APR-R-17, APR-R-32〜APR-R-34, APR-INV-3, APR-INV-12, APR-INV-13 |
 | `settings_doc::Settings`（`AppearanceSettings`、R2 で `GroupingSetting`、R3 で `PrivacySettings`）、`parse(&[u8]) -> (Settings, Vec<Warning>)`、`serialize(&Settings) -> String` | F4 の `load_settings`・`save_settings` の中身。APR-R-22〜APR-R-26, APR-R-31, APR-INV-2, APR-INV-7, APP-R-2（ADR-0008） |
 
-`Engine::handle` の振り分け（`engine.rs` は振り分けと `Effect` を集めることだけをする。ARC-HC）：
+`Engine::handle` の振り分け（`engine.rs` は振り分けと `Effect` を集めることだけをする。ARC-HC）。`engine` が呼ぶのは下の流れ（`flows`）と、描画のための `item`・`frame` だけで、domain の機能を直接呼ばない（10 節の検査）：
 
 | Event | 呼ぶ流れ | 流れがすること |
 |---|---|---|
@@ -222,9 +222,14 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `Ui`・`SecondInstance` | `control_flow`・`settings_flow` | `control::apply` で一時停止・設定ウィンドウ・終了の確認を変える。`Draft` の編集・プレビュー・保存は `settings_flow`（APR-R-18〜APR-R-21, APR-R-27, APR-INV-6） |
 | `SaveDone` | `settings_flow` | 成功なら `EffectiveSettings` にし、失敗なら `Draft` を残して知らせる（APR-R-19, APR-R-20） |
 | `Pressed` | `key_flow`・`mouse_flow` | 起動・表示停止の解除・キューのあふれのときの押下の取り直し（OV-R-7、KEY-R-18、MOU-R-13。ADR-0006） |
+| `System` | `mouse_flow`・`settings_flow` | `mouse_flow` は `Engine` が持つ `DoubleClickSpec` を差し替え、次のクリックから `mouse::apply` に渡す（MOU-R-16）。`settings_flow` は `Engine` が持つ `MonitorLayout` を差し替える。これは位置調整のドラッグを `placement_from_drag` で `Placement` にするときに使い（APR-R-9, APR-R-10）、位置調整中に表示先モニタが外れたら調整を取り消す（APR-R-7）。`Effect::Redraw` を返す |
 | `Tick` | 各 flow | 表示列の時間を進め、R2 ではまとめの確定待ちを進める |
+| `Hotkey`（R3） | `privacy_flow` | `HiddenState::toggle_manual` で手動非表示を切り替える（PRV-R-1） |
+| `HotkeyRegistered`（R3） | `privacy_flow` | 登録の結果でホットキーの登録状態（`HotkeyRegistration`）を更新する。起動時の失敗は `未登録` にして知らせ（PRV-R-26）、変更の失敗は今の登録を保つ（PRV-R-18, PRV-INV-9） |
+| `Focus`（R3） | `privacy_flow` | `HiddenState::on_focus` で自動非表示を決め直す（PRV-R-7, PRV-R-12） |
+| （どの Event の後でも） | `stop_flow` | 前回の `StopState`（`Engine` の状態として持つ）と今の `StopState`（`control::is_paused` と、R3 では `HiddenState::is_shown` から作る）を `shared::transition` で比べ、前回の値を今の値にする。`Enter` なら全機能の `stop`（`key`・`mouse`、R2 の `grouping::enter_stop`）と `DisplayList::clear` をこの 1 か所で呼ぶ（OV-R-2）。`Leave` なら R2 の `grouping::leave_stop` を呼び、`Effect::RequestPressedSnapshot` を返す（OV-R-7） |
 
-どの Event の後でも、`engine` は `shared::transition` で表示停止に入る・抜ける瞬間を調べる。入るときは全機能の `stop`（`grouping::enter_stop` を含む）と `DisplayList::clear` を 1 か所で呼び（OV-R-2）、抜けるときは `Effect::RequestPressedSnapshot` を返す（OV-R-7）。
+`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
 
 ### 5.3 jockey（Shell）の境界
 
@@ -272,7 +277,7 @@ sequenceDiagram
     IN-->>LOOP: 空から積んだときだけ起こす
     LOOP->>Q: 空になるまで取り出す
     loop イベントごと
-        LOOP->>ENG: handle(event, event.at)
+        LOOP->>ENG: handle(event, event.at)。時刻を持たない Ui・SaveDone・SecondInstance・System などは now
         ENG-->>LOOP: Effect の列
         LOOP->>LOOP: Effect を実行（トレイ・ウィンドウ・保存など）
     end
@@ -324,7 +329,7 @@ sequenceDiagram
 | ARC-VS：循環がなく、Ui → App → Domain の一方向 | クレート間の循環は Cargo が拒む。向きは各 `Cargo.toml` の依存だけで決まる | ビルド |
 | ARC-VS：Domain が Win32・外部・UI に依存しない | `jockey-domain` は依存なし、`jockey-app` は domain だけ。両方 `#![no_std]` と `#![forbid(unsafe_code)]`。`std::fs`・`std::net`・`std::thread`・`Instant::now` を書けないので、ファイル・ネットワーク・時計に触れない（NFR-3 と「時刻は引数」も構造で守る） | ビルド |
 | ARC-VS：domain の中の機能どうしが独立 | `jockey-domain/tests/architecture.rs` が `src/<module>/**/*.rs` の `use crate::…` を読み、6 節で許した依存以外があれば失敗する | `cargo test-core` |
-| ARC-HC：上位は流れだけ | `jockey-app/tests/architecture.rs` が、`engine.rs` は `flows`・`item`・`frame` だけを使い domain の機能を直接使わないことを確かめる。`event_loop.rs` と `engine.rs` に状態の規則を書かないことはレビューで見る（関数の長さは `clippy::too_many_lines` で目安を出す） | `cargo test-core`／レビュー |
+| ARC-HC：上位は流れだけ | `jockey-app/tests/architecture.rs` が、`engine.rs` は `flows`・`item`・`frame` だけを使い domain の機能を直接使わないことを確かめる（表示停止に入る・抜けるときの処理も `flows::stop_flow` に置く）。`event_loop.rs` と `engine.rs` に状態の規則を書かないことはレビューで見る（関数の長さは `clippy::too_many_lines` で目安を出す） | `cargo test-core`／レビュー |
 | ARC-SOLID：実装が 1 つの抽象がない | `rg -n '^\s*(pub(\(.*\))?\s+)?trait\s' crates/` の結果を、ADR に書いた trait の一覧と突き合わせる。いまは 0 個 | 検査のスクリプト |
 | ARC-C4：図が構成と一致する | 図のノード名をクレート名・モジュール名と同じにする。`cargo tree` と `crates/*/src` のモジュールの一覧を図と照らす | レビュー |
 | NFR-3／NFR-4：外に書かない・送らない | `windows` の features を使う API だけに絞る（`Win32_System_Registry`・`Win32_Networking_*` を入れない）。`clippy.toml` の `disallowed-methods`・`disallowed-types` で `std::fs`・`std::net`・`std::env::temp_dir` を禁じる（ファイルは `settings_file` が Win32 で扱う）。ファイルの API（`Win32::Storage::FileSystem`）を使うのが `settings_file.rs` だけであることを `rg` で確かめる。`clippy::print_stdout`・`print_stderr`・`dbg_macro` を deny にして、入力内容がログに出る道をふさぐ | ビルド（clippy）／検査のスクリプト |
@@ -337,7 +342,7 @@ sequenceDiagram
 
 | 疑問 | 変わる場所 |
 |---|---|
-| Q-3（一時停止と非表示を同じ状態にするか） | `shared::StopState` の合成と、`control_flow`・`privacy_flow`。表示停止に入る・抜けるときの処理は `engine` の 1 か所のまま |
+| Q-3（一時停止と非表示を同じ状態にするか） | `shared::StopState` の合成と、`control_flow`・`privacy_flow`。表示停止に入る・抜けるときの処理は `stop_flow` の 1 か所のまま |
 | Q-6（秒数を出し始めるまでの時間と表記） | `appearance` の `HoldThreshold` の既定値と、`shared` の `HoldSeconds` の表記 |
 | Q-APR-1（範囲と既定値） | `appearance` の値の型と `Default` |
 | Q-APR-5（壊れた設定ファイルの扱い） | `settings_doc::parse` の警告と、`settings_file`（退避するならフォルダの中に限る。APR-INV-11） |
@@ -393,8 +398,8 @@ sequenceDiagram
 | E-MD-2 | 終了の確認をモードレスのウィンドウにして、確認中もトレイメニューからの一時停止・再開と設定ウィンドウの開閉ができるか | APP-R-16 のとおりに動く | 確認の作りを見直す |
 | E-MD-3 | トレイアイコンを `uID` で登録したときと GUID で登録したときに、Windows がレジストリに残す記録の違い | 結果を記録する（Q-APP-11 の材料） | — |
 | E-ST-1 | 書き込みできないフォルダで保存すると失敗が返り、`jockey.ini.tmp` も残らず、フォルダの外に何も書かれないか。保存中に強制終了しても `jockey.ini` が前か後の内容のどちらかであるか | すべて満たす | `settings_file::write` の手順を見直す（ADR-0008） |
-| E-SI-1 | 2 つを同時に起動すると 1 つだけが常駐するか。強制終了の後にすぐ起動して、二重起動と誤らないか。2 つ目の起動で、常駐中の JocKey の設定ウィンドウが前面に出るか | すべて満たす | 探し直しの時間や前面に出す手順を見直す（ADR-0009） |
-| E-SI-2 | 管理者として動く 1 つ目に、普通の権限の 2 つ目が二重起動と判定でき、知らせが届くか（ミューテックスの権限と UIPI） | 判定でき、届く | 知らせ方を見直し、ADR-0009 を更新する |
+| E-SI-1 | 2 つを同時に起動すると 1 つだけが常駐するか。強制終了の後にすぐ起動して、二重起動と誤らないか。2 つ目の起動で、常駐中の JocKey の設定ウィンドウが前面に出るか。ユーザーの簡易切り替えで別の利用者が起動した JocKey と互いに干渉しないか（`Local\` のミューテックスと `FindWindowExW(HWND_MESSAGE, …)` の探す範囲） | すべて満たす | 探し直しの時間や前面に出す手順を見直す（ADR-0009） |
+| E-SI-2 | 管理者として動く 1 つ目に、普通の権限の 2 つ目が二重起動と判定でき、知らせが届くか（ミューテックスの権限と UIPI）。開けないときに `CreateMutexW` が返すエラーの値を記録する | 判定でき、届く | 知らせ方を見直し、ADR-0009 を更新する |
 
 ## 13. ADR の一覧
 

@@ -1,10 +1,10 @@
 # ADR-0005 オーバーレイの描画方式：レイヤードウィンドウ 1 枚 + Direct2D / DirectWrite + UpdateLayeredWindow
 
 ## Status
-Accepted
+Accepted（2026-12-25）
 
 ## Context
-- オーバーレイは、キーとマウスの表示項目を画面に重ねるウィンドウ（F1・F2・F4）。比較は検討資料 arch-render.md（工程 2）による。
+- オーバーレイは、キーとマウスの表示項目を画面に重ねるウィンドウ（F1・F2・F4）。
 - 要件からの制約：
   - APR-INV-8・APR-R-9：位置調整モード以外はマウス操作を下へ通し、フォーカスを奪わない。位置調整モードの間だけドラッグできる（R2）。
   - OV-R-3・OV-R-4・APR-R-15・APR-R-16：項目ごとに「押下中 → 表示時間 → フェード」。項目ごとに別の不透明度が要る（ウィンドウ全体のアルファでは足りない）。
@@ -18,7 +18,7 @@ Accepted
   - OV-R-2・PRV-R-15：表示停止中は何も出さない。
   - KEY-R-2：入力される文字（日本語の配列の記号など）を描く。
   - 録画・配信（overview の関係者）：画面キャプチャに映る必要がある（`WDA_EXCLUDEFROMCAPTURE` は使わない）。
-- 主な事実（検討資料の出典）：
+- 主な事実（出典は末尾）：
   - クリック透過が公式に書かれているのは `WS_EX_LAYERED` と `WS_EX_TRANSPARENT` の組み合わせだけ〔MS：Window Features / Layered Windows〕。`WS_EX_NOACTIVATE` は前景にならず、`WS_EX_TOOLWINDOW` はタスクバーと Alt+Tab に出ない〔MS：Extended Window Styles〕。
   - Direct2D の DC レンダーターゲットは `B8G8R8A8_UNORM` + 乗算済みアルファを使え、内部のビットマップに描いてから GDI で DC へ転送する〔MS：Direct2D and GDI Interoperability〕。アルファ付きのターゲットでは文字はグレースケールのアンチエイリアス〔MS：D2D1_TEXT_ANTIALIAS_MODE〕。カラーフォントは Windows 8.1 以降〔MS：D2D1_DRAW_TEXT_OPTIONS〕。
   - `UpdateLayeredWindow` は毎回ウィンドウ全体を更新し、ウィンドウはできるだけ小さくするよう勧められている。位置・大きさ・内容を 1 回の呼び出しで変えられる〔MS：UpdateLayeredWindow〕。
@@ -27,12 +27,12 @@ Accepted
 
 ## Decision
 1. **ウィンドウ**：`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` の `WS_POPUP` ウィンドウを 1 枚だけ作り、全項目をそこに描く。表示は `SW_SHOWNOACTIVATE` / `SWP_NOACTIVATE` で行う。`SetWindowDisplayAffinity` は呼ばない（既定の WDA_NONE のまま）。
-2. **大きさ**：ウィンドウは作業領域いっぱいではなく、描く項目の外接矩形に合わせる。位置は `layout::place`（Application。`arrange` と `resolve_placement`）が決め、`UpdateLayeredWindow` の `pptDst` / `psize` で位置・大きさ・内容を同時に変える。
+2. **大きさ**：ウィンドウは作業領域いっぱいではなく、描く項目の外接矩形に合わせる。位置は `frame::place`（`jockey-app`。`arrange` と `resolve_placement`）が決め、`UpdateLayeredWindow` の `pptDst` / `psize` で位置・大きさ・内容を同時に変える。
 3. **描画**：メモリ DC に選んだ 32bpp の DIB セクションに、`ID2D1DCRenderTarget`（`BindDC`、`D2D1_RENDER_TARGET_TYPE_SOFTWARE`、`DXGI_FORMAT_B8G8R8A8_UNORM` + `D2D1_ALPHA_MODE_PREMULTIPLIED`）で描き、`UpdateLayeredWindow(..., ULW_ALPHA)`（`BLENDFUNCTION` は `AC_SRC_ALPHA`、全体の定数アルファ 255）で渡す。
    - 文字は DirectWrite（`IDWriteTextLayout`）。文字のアンチエイリアスはグレースケール。カラーフォントは `D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`。
    - 背景の角丸は `FillRoundedRectangle`。項目ごとの不透明度はブラシの不透明度（または `PushLayer`）で掛ける。
    - ソフトウェア型にする理由（本 ADR の判断）：GPU からの読み戻しを避け、D3D・GPU ドライバを通さないので、ドライバのキャッシュ等によるフォルダ外への書き込みの懸念（NFR-4）と、デバイスロストの処理を減らせる。`EndDraw` が `D2DERR_RECREATE_TARGET` を返したらレンダーターゲットを作り直す。
-4. **大きさの測定**：`overlay::measure(&Frame)` が DirectWrite の `GetMetrics` で各項目の大きさを測り、`layout::place` に渡す。描く処理（`overlay::draw`）は Application が決めた位置に描くだけにする（ARC-VS：配置の計算は純粋な側）。
+4. **大きさの測定**：`overlay::measure(&Frame)` が DirectWrite の `GetMetrics` で各項目の大きさを測り、`frame::place` に渡す。描く処理（`overlay::draw`）は Application が決めた位置に描くだけにする（ARC-VS：配置の計算は純粋な側）。
 5. **再描画の時機**：描き直すのはフェード中と長押しの秒数を数えている間だけ。間隔は Application の `Engine::next_deadline` が返す時刻で決め、メインスレッドの `SetTimer` で起きる（目安：フェード中 16 ms 前後、長押し中 100 ms）。動く項目がなければ `KillTimer` し、入力が来るまで描かない（NFR-2。ADR-0006）。
 6. **表示停止・項目なし**：`Frame.visible == false` または項目が空なら、ウィンドウを `SW_HIDE` にして描かない（OV-R-2、PRV-R-15）。
 7. **位置調整モード（APR-R-9、R2）**：その間だけ `WS_EX_TRANSPARENT` を外す。レイヤードウィンドウのヒットテストは形と透明度に基づくので、アルファ 0 でない部分（見本・枠）でドラッグを受ける。
@@ -82,4 +82,14 @@ Accepted
 6. 横（R2）で項目が多いときのウィンドウの幅（作業領域の幅まで）での ULW のコスト。
 
 ## 出典
-検討資料 arch-render.md（工程 2）の出典（Microsoft Learn）：Extended Window Styles、Window Features（Layered Windows）、UpdateLayeredWindow、Direct2D and GDI Interoperability Overview、D2D1_TEXT_ANTIALIAS_MODE、D2D1_DRAW_TEXT_OPTIONS、DirectComposition portal、IDCompositionEffectGroup::SetOpacity、SetWindowDisplayAffinity、MSDN Magazine 2014/06「High-Performance Window Layering Using the Windows Composition Engine」。OBS フォーラム等の非公式の情報は事実の根拠にしていない。
+Microsoft の公式の文書（2026-12-25 確認）。括弧の中は本 ADR が根拠にした記述の要点。OBS のフォーラムなど公式でない情報は、事実の根拠にしていない。
+- Extended Window Styles：https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles （`WS_EX_NOACTIVATE` は前景にならない。`WS_EX_TOOLWINDOW` はタスクバーと Alt+Tab に出ない）
+- Window Features（Layered Windows）：https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features （レイヤードウィンドウのヒットテストは形と透明度による。`WS_EX_LAYERED` と `WS_EX_TRANSPARENT` を組み合わせるとマウスの操作が下のウィンドウへ通る）
+- UpdateLayeredWindow：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatelayeredwindow （毎回ウィンドウ全体を更新するので、ウィンドウはできるだけ小さくする。位置・大きさ・内容を 1 回で変えられる）
+- Direct2D and GDI Interoperability Overview：https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-and-gdi-interoperation-overview （DC レンダーターゲットは `B8G8R8A8_UNORM` + 乗算済みアルファを使え、内部のビットマップに描いてから GDI で DC へ転送する）
+- D2D1_TEXT_ANTIALIAS_MODE：https://learn.microsoft.com/en-us/windows/win32/api/d2d1/ne-d2d1-d2d1_text_antialias_mode （アルファ付きのターゲットではグレースケール）
+- D2D1_DRAW_TEXT_OPTIONS：https://learn.microsoft.com/en-us/windows/win32/api/d2d1/ne-d2d1-d2d1_draw_text_options （`ENABLE_COLOR_FONT` は Windows 8.1 以降）
+- DirectComposition：https://learn.microsoft.com/en-us/windows/win32/directcomp/directcomposition-portal （Windows 8 で導入。Windows 10 では Windows.UI.Composition を勧める）
+- IDCompositionEffectGroup::SetOpacity：https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositioneffectgroup-setopacity(float) （DirectComposition 案での項目ごとの不透明度）
+- SetWindowDisplayAffinity：https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity （既定は `WDA_NONE`。`WDA_EXCLUDEFROMCAPTURE` は Windows 10 2004 以降）
+- MSDN Magazine 2014/06「High-Performance Window Layering Using the Windows Composition Engine」：https://learn.microsoft.com/en-us/archive/msdn-magazine/2014/june/windows-with-c-high-performance-window-layering-using-the-windows-composition-engine （レイヤードウィンドウは CPU 側で処理される。`WS_EX_NOREDIRECTIONBITMAP` のウィンドウは全体が一様にヒットテストされる）
