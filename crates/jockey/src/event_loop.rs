@@ -2,29 +2,36 @@
 
 use std::cell::RefCell;
 
-use jockey_app::{Effect, Engine, Event, Millis};
+use jockey_app::{Effect, Engine, Event, Millis, SystemInfo, UiCommand};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG,
-    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER,
+    PostQuitMessage, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER,
 };
-use windows::core::w;
 
+use crate::exit_confirm::{self, Answer};
 use crate::failure::{Failure, at};
 use crate::input::{self, InputGuard};
+use crate::instance::{self, WM_APP_SECOND_INSTANCE};
 use crate::overlay::{self, Overlay};
-use crate::{clock, system, tray, window};
+use crate::tray::{self, Look, Notice, Tray};
+use crate::{clock, system, window};
 
 /// 入力スレッドがキューに積んだことを知らせるメッセージ（ADR-0006 の 4）。
 const WM_APP_INPUT: u32 = WM_APP + 1;
+/// トレイからの知らせ（`WPARAM` が `tray::Notice`）。
+const WM_APP_TRAY: u32 = WM_APP + 3;
 const TIMER_ID: usize = 1;
+/// 二重起動を知らせたときの暫定の通知（反復 3 で設定ウィンドウを開く動きに置き換える。APP-R-4）。
+const ALREADY_RUNNING: &str = "JocKey はすでに起動しています";
 
-/// メインスレッドだけが持つ状態（ADR-0006 の 2）。
+/// メインスレッドだけが持つ状態（ADR-0006 の 2）。落とす順（入力 → 表示 → トレイ）で片付ける。
 struct App {
     main: HWND,
     engine: Engine,
     input: InputGuard,
     overlay: Overlay,
+    tray: Tray,
 }
 
 thread_local! {
@@ -32,37 +39,40 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// 起動の順序（構成 8 節の R1 の分）で準備し、終了を選ぶまでメッセージを配る。
+/// 起動の順序（構成 8 節）で準備し、終了するまでメッセージを配る。二重起動の判定は呼ぶ側が済ませている。
 pub(crate) fn run() -> Result<(), Failure> {
     let main = window::create(
-        w!("JocKeyMain"),
+        instance::MAIN_CLASS,
         Some(procedure),
         WINDOW_EX_STYLE::default(),
         WINDOW_STYLE::default(),
         Some(HWND_MESSAGE),
     )
     .map_err(at("メインのウィンドウを作る"))?;
-    let result = start(main).map(|tray| {
+    let result = start(main).map(|app| {
+        APP.set(Some(app));
         let mut message = MSG::default();
         // SAFETY: このスレッドのメッセージを受けて配る。-1（失敗）と 0（WM_QUIT）で抜ける。
         while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
             // SAFETY: 受けたメッセージを配る。
             unsafe { DispatchMessageW(&message) };
         }
-        // 入力スレッドを止めてから（InputGuard の Drop）、表示とトレイを片付ける
         drop(APP.take());
-        drop(tray);
     });
     // SAFETY: 自分のウィンドウを、作ったスレッドで壊す。
     let _ = unsafe { DestroyWindow(main) };
     result
 }
 
-/// `Engine`・表示・トレイ・入力スレッドを用意し、初期の `Effect` を実行する。
-fn start(main: HWND) -> Result<tray::Tray, Failure> {
-    let (engine, effects) = Engine::new(clock::now());
+/// `Engine`・表示・トレイ・入力スレッドを用意し、初期の `Effect` を実行する（構成 8 節の 3〜6）。
+fn start(main: HWND) -> Result<App, Failure> {
+    let (mut engine, mut effects) = Engine::new(clock::now());
+    // 入力より前に、最初のイベントとして Windows の設定の値を渡す（構成 8 節の 4）
+    effects.extend(engine.handle(system_event(), clock::now()));
+    // 通せなくても常駐はできる（管理者として動くときに、普通の権限の 2 つ目の知らせが届かないだけ）
+    let _ = instance::listen(main);
     let overlay = overlay::create().map_err(at("表示のウィンドウを作る"))?;
-    let tray = tray::create().map_err(at("タスクトレイにアイコンを出す"))?;
+    let tray = tray::create(main, WM_APP_TRAY).map_err(at("タスクトレイにアイコンを出す"))?;
     // 押下の一覧は入力スレッドがないと頼めないので、初期の Effect はこの後に実行する（構成 8 節の 6）
     let input = input::start(main, WM_APP_INPUT).map_err(at("キーとマウスの入力を受け取る"))?;
     let mut app = App {
@@ -70,25 +80,44 @@ fn start(main: HWND) -> Result<tray::Tray, Failure> {
         engine,
         input,
         overlay,
+        tray,
     };
-    let redraw = apply(&app.input, effects);
-    app.refresh(redraw);
-    APP.set(Some(app));
-    Ok(tray)
+    app.run_effects(effects);
+    Ok(app)
+}
+
+fn system_event() -> Event {
+    Event::System(SystemInfo {
+        double_click: system::double_click(),
+    })
 }
 
 extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_APP_INPUT => with_app(App::on_input),
         WM_TIMER if wparam.0 == TIMER_ID => with_app(App::on_tick),
+        WM_APP_SECOND_INSTANCE => with_app(|app| app.tray.announce(ALREADY_RUNNING)),
+        WM_APP_TRAY => match Notice::from_wparam(wparam) {
+            Some(Notice::TogglePause) => with_app(App::toggle_pause),
+            Some(Notice::SettingChange) => with_app(|app| app.handle_now(system_event())),
+            // 確認はモーダルなループに入るので、`App` を借りずに出す（確認中も入力と操作を処理する）
+            Some(Notice::Exit) => {
+                if let Answer::Exit = exit_confirm::ask() {
+                    // SAFETY: このスレッドのメッセージループに終わりを知らせる。
+                    unsafe { PostQuitMessage(0) };
+                }
+            }
+            Some(Notice::EndSession) => end_session(),
+            None => {}
+        },
         // SAFETY: OS から受けた引数をそのまま既定の手続きに渡す。
         _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
     }
     LRESULT(0)
 }
 
-/// 置き場の `App` を使う。準備の前と片付けの後は何もしない。
-fn with_app(handle: fn(&mut App)) {
+/// 置き場の `App` を使う。準備の前と片付けの後と、使っている最中に呼び直されたときは何もしない。
+fn with_app(handle: impl FnOnce(&mut App)) {
     APP.with(|cell| {
         if let Ok(mut app) = cell.try_borrow_mut()
             && let Some(app) = app.as_mut()
@@ -98,40 +127,66 @@ fn with_app(handle: fn(&mut App)) {
     });
 }
 
-/// `Effect` を実行し、描き直しが要るかを返す。
-fn apply(input: &InputGuard, effects: Vec<Effect>) -> bool {
-    effects
-        .into_iter()
-        .fold(false, |redraw, effect| match effect {
-            Effect::Redraw => true,
-            Effect::RequestPressedSnapshot => {
-                input.request_pressed_snapshot();
-                redraw
-            }
-        })
+/// サインアウト・シャットダウン：確認を出さずに、戻る前に入力・表示・トレイを片付ける（APP-R-16、APP-INV-8）。
+fn end_session() {
+    APP.with(|cell| {
+        if let Ok(mut app) = cell.try_borrow_mut() {
+            drop(app.take());
+        }
+    });
+    // SAFETY: このスレッドのメッセージループに終わりを知らせる。
+    unsafe { PostQuitMessage(0) };
 }
 
 impl App {
     /// キューが空になるまで取り出し、イベントの時刻で `Engine` に渡す（構成 7 節）。
+    /// 取りこぼしていたら、空にした後で `InputLost` を渡す（ADR-0006 の 5）。
     fn on_input(&mut self) {
-        let mut redraw = false;
+        let mut effects = Vec::new();
         for queued in self.input.drain() {
-            let effects = self.engine.handle(queued.event, queued.at);
-            redraw |= apply(&self.input, effects);
+            effects.extend(self.engine.handle(queued.event, queued.at));
         }
-        self.refresh(redraw);
+        if self.input.take_lost() {
+            effects.extend(self.engine.handle(Event::InputLost, clock::now()));
+        }
+        self.run_effects(effects);
     }
 
     fn on_tick(&mut self) {
-        let effects = self.engine.handle(Event::Tick, clock::now());
-        let redraw = apply(&self.input, effects);
-        self.refresh(redraw);
+        self.handle_now(Event::Tick);
     }
 
-    /// 要るときだけ描き直し、次の期限でタイマーを掛け直す（NFR-2）。
-    fn refresh(&mut self, redraw: bool) {
+    /// トレイの「一時停止」。見た目とメニューのチェックを今の状態に合わせる（APP-R-5、APP-R-8、APP-INV-4）。
+    fn toggle_pause(&mut self) {
+        self.handle_now(Event::Ui(UiCommand::TogglePause));
+        let look = if self.engine.is_paused() {
+            Look::Paused
+        } else {
+            Look::Showing
+        };
+        self.tray.set_look(look);
+    }
+
+    /// 時刻を持たないイベントを今の時刻で渡す（構成 7 節）。
+    fn handle_now(&mut self, event: Event) {
+        let effects = self.engine.handle(event, clock::now());
+        self.run_effects(effects);
+    }
+
+    /// `Effect` を実行し、要るときだけ描き直し、次の期限でタイマーを掛け直す（NFR-2）。
+    fn run_effects(&mut self, effects: Vec<Effect>) {
+        let redraw = effects
+            .into_iter()
+            .fold(false, |redraw, effect| match effect {
+                Effect::Redraw => true,
+                Effect::RequestPressedSnapshot => {
+                    self.input.request_pressed_snapshot();
+                    redraw
+                }
+            });
         let now = clock::now();
         if redraw {
+            // 長押しの秒数は Frame の文字に入っている（KEY-R-11）。期限ごとの Tick で描き直すだけでよい
             let frame = self.engine.frame(now);
             // 描けなかったときは古い表示を残さず隠す。次の入力やタイマーで描き直す
             if system::snapshot()

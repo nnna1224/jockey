@@ -1,10 +1,13 @@
-//! 表示先のモニタ（主モニタ）の作業領域と DPI（ADR-0007）。座標は物理ピクセル（PerMonitorV2）。
+//! 表示先のモニタ（主モニタ）の作業領域と DPI（ADR-0007）、ダブルクリックの判定値（MOU-R-16）。座標は物理ピクセル（PerMonitorV2）。
 
+use jockey_app::{DoubleClickSpec, Span};
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWORKAREA,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::Result;
 
@@ -37,4 +40,22 @@ pub(crate) fn snapshot() -> Result<SystemInfo> {
         work_area,
         scale: dpi_x as f32 / BASE_DPI,
     })
+}
+
+/// ダブルクリックの判定の値（MOU-R-16）：時間と、2 回目を押してよい矩形の幅・高さ。
+pub(crate) fn double_click() -> DoubleClickSpec {
+    // SAFETY: 引数のないシステム設定の読み取り。
+    let (interval, width, height) = unsafe {
+        (
+            GetDoubleClickTime(),
+            GetSystemMetrics(SM_CXDOUBLECLK),
+            GetSystemMetrics(SM_CYDOUBLECLK),
+        )
+    };
+    let size = |metric: i32| metric.unsigned_abs();
+    DoubleClickSpec::new(
+        Span::from_ms(u64::from(interval)),
+        size(width),
+        size(height),
+    )
 }
