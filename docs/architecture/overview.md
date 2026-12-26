@@ -229,13 +229,13 @@ Shell から見える唯一の窓口。Shell が要る domain の型（`KeyEvent
 | `Focus`（R3） | `privacy_flow` | `HiddenState::on_focus` で自動非表示を決め直す（PRV-R-7, PRV-R-12） |
 | （どの Event の後でも） | `stop_flow` | 前回の `StopState`（`Engine` の状態として持つ）と今の `StopState`（`control::is_paused` と、R3 では `HiddenState::is_shown` から作る）を `shared::transition` で比べ、前回の値を今の値にする。`Enter` なら全機能の `stop`（`key`・`mouse`、R2 の `grouping::enter_stop`）と `DisplayList::clear` をこの 1 か所で呼ぶ（OV-R-2）。`Leave` なら R2 の `grouping::leave_stop` を呼び、`ResyncState` を `Awaiting { since: now }`（取り直し待ち）にし、`Effect::RequestPressedSnapshot` を返す（OV-R-7、KEY-R-18、MOU-R-13、PRV-R-6） |
 
-`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Key` の `privacy_flow` と `Pressed` の `stop_flow` のように前段の流れが「捨てる／使う」を返すときは、`engine` はその値で次の流れを呼ぶかだけを決める。流れから流れは呼ばない（6 節）。
+`engine` は、Event ごとの流れを呼んだ後に必ず `stop_flow` を呼ぶ。表示停止の規則は `stop_flow` だけが持ち、`engine` は呼ぶ順序だけを持つ（ARC-HC）。`Key` の `privacy_flow` と `Pressed` の `stop_flow` のように前段の流れが「捨てる／使う」を返すときは、`engine` はその値で次の流れを呼ぶかだけを決める。流れから流れは呼ばない（6 節）。`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
 
-押下の取り直し待ち（`ResyncState`。`Engine` の状態として持ち、規則は `stop_flow` だけが持つ。`Engine::new` も初期値と初期の `RequestPressedSnapshot` を `stop_flow` から得る）：
+押下の取り直し待ち（`ResyncState`。`Engine` の状態として持ち、状態を変えるのは `stop_flow` だけ。待ちの間に押下と離しを捨てるのは `key_flow`・`mouse_flow` で、`ResyncState` を読むだけ。`Engine::new` も初期値と初期の `RequestPressedSnapshot` を `stop_flow` から得る）：
 - 表示停止の解除（`Leave`）と起動（`Engine::new`）で `Awaiting { since: now }` になり、`since` 以降に作った一覧の `Event::Pressed` が届くと `Synced { since }` に戻る。キューでその一覧より前にある入力は、解除の前や表示停止中に押されたものかもしれないので、`key_flow`・`mouse_flow` が押下も離しも捨てる。これがないと、表示停止中ずっと押していたキーのオートリピートが新しい押下として表示される（OV-R-7・KEY-R-18・PRV-R-6 に反する）。
 - 離しも捨ててよい理由：`Awaiting` になるのは、起動直後か、`Enter` で `key::stop`・`mouse::stop` が追跡を空にした後（KEY-INV-11）なので、待ちの間に届く離しはすべて押下を受け取っていないキー・ボタンのものである。KEY-R-18・MOU-R-13（MOU-INV-9）はその離しで何も表示せず状態も変えないことを求める。
 - 仕様書の型との対応：仕様書は `resync` を「起動時と表示停止の解除時に呼ぶ」とし、解除の直後の `SuppressedKeys` を `resync` の結果とする（KEY-INV-11）。構成では、その時点の OS の状態は一覧が届くまで分からないので、`Awaiting` の間を「すべてのキーとボタンが `SuppressedKeys`（ボタンは押下を受け取っていない `Released`）にある」状態として扱い、KEY-INV-6・MOU-INV-9 の扱い（状態を変えず何も表示しない）を当てる。一覧が届いたら `key::resync`・`mouse::resync` を呼び、それ以後は仕様書のとおり一覧で決まった `SuppressedKeys` で扱う。待ちの間に押して離したキー・ボタンは表示されない（OV-R-7 の側に倒す。待ちは入力スレッドの往復の間だけ）。
-- 一覧が届かない場合：入力スレッドへの依頼が失敗したとき（ポストの失敗）と、一覧がキューのあふれで捨てられたときは、どちらもあふれと同じ「取りこぼした」を立て、`event_loop` がキューを空にした後で頼み直す（ADR-0006 の 5）。`since` 以降に作った一覧ならどれでも待ちを終えるので、頼み直しの一覧で終わる（あふれのときの一覧も同じ規則で使う・捨てるが決まる）。`since` との比較は `GetTickCount64` の分解能（10〜16 ms）の中では古い一覧を見分けられないが、それが起きるのは一覧を待つ間に表示停止に入って同じ刻みの中で解除したときだけである〔推論〕。入力スレッドが起動の後に止まった場合は、待ちが続いても、そもそも入力が届かないので表示は変わらない（その検出と知らせ方は ADR-0006 の未解決 4）。`Engine` が持つ `MonitorLayout` は Shell の `system::snapshot` と同じ値で、Shell は描画のときも同じ値を `frame::place` に渡す。
+- 一覧が届かない場合：入力スレッドへの依頼が失敗したとき（ポストの失敗）と、一覧がキューのあふれで捨てられたときは、どちらもあふれと同じ「取りこぼした」を立て、`event_loop` がキューを空にした後で頼み直す（ADR-0006 の 5）。`since` 以降に作った一覧ならどれでも待ちを終えるので、頼み直しの一覧で終わる（あふれのときの一覧も同じ規則で使う・捨てるが決まる）。`since` との比較は `GetTickCount64` の分解能（10〜16 ms）の中では古い一覧を見分けられないが、それが起きるのは一覧を待つ間に表示停止に入って同じ刻みの中で解除したときだけである〔推論〕。入力スレッドが起動の後に止まった場合は、待ちが続いても、そもそも入力が届かないので表示は変わらない（その検出と知らせ方は ADR-0006 の未解決 4）。
 
 ### 5.3 jockey（Shell）の境界
 
