@@ -415,7 +415,7 @@ sequenceDiagram
 
 ## 12. 工程 3 で確かめる実験
 実機の Windows 10・11（JIS 配列と Microsoft IME、US 配列）で、小さな使い捨ての exe か、反復ごとの JocKey で確かめる。合格の目安と落ちたときの対応は、各 ADR の表が正である。ここでは一覧と結果だけを持つ。「結果」の空欄は未実施。反復 1・2 の結果は、反復ごとに作った JocKey を開発者の実機（Windows 11、DPI 144）で動かし、PowerShell から送った入力（修飾キー単独と F24 だけ）とスクリーンショット・Get-Process で確かめたもの（2026-12-26）。
-実機の Windows 10・11（JIS 配列と Microsoft IME、US 配列）で、小さな使い捨ての exe で確かめる。合格の目安と落ちたときの対応は、各 ADR の表が正である。ここでは一覧だけを持つ。
+
 | ID | 確かめること | 正 | 結果 |
 |---|---|---|---|
 | E-IN-1 | メッセージ専用ウィンドウに `RIDEV_INPUTSINK` で登録して、他のアプリが前面のときに `WM_INPUT` が届くか | [ADR-0004](../adr/0004-input-raw-input.md) | 合格（反復 1。別のアプリが前面のときに、PowerShell から送ったキーが届いた。手で押したキーは利用者の操作で表示を確認） |
@@ -489,7 +489,7 @@ F4（`appearance`・`settings_doc`・`flows::settings_flow`・`settings_file`・
 | `overlay` の API | `create(&SystemInfo)`・`measure`・`draw(&Frame, &Placed)`・`hide` | `create()`・`draw(&Frame, &system::SystemInfo)`（中で測って配置する）・`hide`。このため `overlay` → `system` の依存がある | 上の配置の暫定に従う | F4（上と同時） |
 | `system` | `snapshot()` がモニタの配置・作業領域・DPI とダブルクリックの値を返し、変化の通知で取り直す | `snapshot()` は主モニタの作業領域と DPI だけで、描くたびに読む。ダブルクリックの値は `double_click()` で起動時と `WM_SETTINGCHANGE` のときに読む | R1 の表示先は主モニタの右下に固定で、モニタを選ぶ機能がまだない | F4（表示先のモニタ） |
 | `Engine::new` | `new(Settings, now)` | `new(now)` | 設定ファイルがまだない | F4 |
-| 二重起動の知らせを受けた後 | 設定ウィンドウを開く（APP-R-4）。`Event::SecondInstance` にして `Engine` に渡す案 | `Event::SecondInstance` を作らず、`event_loop` が `already_running::show` でメッセージボックスを出す（反復 2 のバルーン通知から替えている最中。Q-APP-11） | 設定ウィンドウがまだない。`Engine` に渡すか、Shell が設定ウィンドウを開くだけにするかは、設定ウィンドウの開閉の状態をどこに持つかで決まる | 反復 3。設定ウィンドウを開く形にするときに決め、`already_running` を消す |
+| 二重起動の知らせを受けた後 | 設定ウィンドウを開く（APP-R-4）。`Event::SecondInstance` にして `Engine` に渡す案 | `Event::SecondInstance` を作らず、`event_loop` が `already_running::show` でメッセージボックスを出す（反復 2 で当初のバルーン通知から替えた。Q-APP-11） | 設定ウィンドウがまだない。`Engine` に渡すか、Shell が設定ウィンドウを開くだけにするかは、設定ウィンドウの開閉の状態をどこに持つかで決まる | 反復 3。設定ウィンドウを開く形にするときに決め、`already_running` を消す |
 | トレイの見た目 | `Effect::SetTray(TrayLook)` | `Effect::SetTray` を作らず、`event_loop` が一時停止の切り替えの後に `Engine::is_paused` から `tray::Look` を決めて `set_look` を呼ぶ | 一時停止の入口がトレイの 1 つだけで、状態は `Engine` の 1 か所にある。`Effect` を足す理由がまだない | 反復 3。設定ウィンドウにも一時停止の表示が入るときに、`Effect` にするかを決める |
 | `control::AppState` | 一時停止・設定ウィンドウの開閉を持つ（終了の確認は ADR-0010 で Shell へ移した） | 一時停止だけ（`toggle_pause`・`is_paused`） | 設定ウィンドウがまだない | 反復 3 |
 | `Tick` の処理 | 各流れが時間を進める | `engine` が表示列の `prune` を直接呼ぶ | 進めるものが表示列だけで、流れを作る理由がまだない | R2（まとめの確定待ちを進める流れを足すとき） |
