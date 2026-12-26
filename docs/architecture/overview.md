@@ -14,7 +14,7 @@ JocKey（押したキーとマウス操作を画面に重ねて表示する Wind
 | NFR-2 軽量 | 何も動いていないときはタイマーを止め、メインスレッドは眠る（`Engine::next_deadline` が `None`。7 節）。マウスの移動だけのイベントは入力スレッドで捨てる（MOU-INV-7）。依存 DLL は Windows 標準だけで、exe は 1 つ（ADR-0002、ADR-0005） |
 | NFR-3 安全 | 入力内容を処理して状態に持つのは domain と app だけで、両クレートは `no_std` で依存もないので、ファイルにもネットワークにも触れられない（ADR-0003）。Shell の `input` とキューは入力をメモリ上で渡すだけ。Shell でファイルに触れるのは `settings_file` だけで、書くのは `Settings` だけ（ADR-0008、APR-INV-7。10 節の検査） |
 | NFR-4 痕跡を残さない | JocKey が書くのは exe のフォルダの `jockey.ini` と保存中の `jockey.ini.tmp` だけ（ADR-0008）。二重起動の判定は実行中だけのミューテックスとウィンドウで行う（ADR-0009、APP-R-17）。Windows 自身が記録するもの（Q-APP-11）は 9 節 |
-| NFR-5 対応する OS | Windows 10 1607 以降の x64。この下限は PerMonitorV2（ADR-0007）と、キーの文字を求める `ToUnicodeEx` の「キーボードの状態を変えない」指定（ADR-0004）から来る |
+| NFR-5 対応する OS | Windows 10 1703 以降と Windows 11 の x64。この下限は PerMonitorV2（1703 から。ADR-0007）から来る。キーの文字を求める `ToUnicodeEx` の「キーボードの状態を変えない」指定（1607 から。ADR-0004）は、この範囲のすべての OS で使える |
 
 ## 2. C4：Context
 
@@ -383,7 +383,7 @@ sequenceDiagram
 | E-TH-4 | 何もないときに両スレッドが起きないか | ADR-0006 |
 | E-DPI-1 | devShell の `windres` で埋め込んだマニフェストで PerMonitorV2 が効くか | [ADR-0007](../adr/0007-dpi-awareness.md) |
 | E-DPI-2 | DPI の混在するモニタの間で表示先を変えて、ぼやけず同じ大きさに見えるか | ADR-0007 |
-| E-DPI-3 | Windows 10 1607 での動き | ADR-0007 |
+| E-DPI-3（欠番） | NFR-5 の下限を 1703 に上げ、確かめる対象（1607 での PerMonitor v1 への切り替え）がなくなったので取り下げた | ADR-0007 |
 
 構成・設定ファイル・二重起動の実験（この文書と ADR-0003・ADR-0008・ADR-0009 の分）：
 

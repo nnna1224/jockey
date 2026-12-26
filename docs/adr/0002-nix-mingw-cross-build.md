@@ -4,7 +4,7 @@
 Accepted（2026-12-25）
 
 ## Context
-- 開発は WSL（NixOS）の上で行う。できる exe は Windows 10 1607 以降・Windows 11 の x64 で動く必要がある（NFR-5）。
+- 開発は WSL（NixOS）の上で行う。できる exe は Windows 10 1703 以降・Windows 11 の x64 で動く必要がある（NFR-5）。
 - 配るのは exe 1 つで、Windows に標準で入っている DLL 以外に頼らない（NFR-2）。
 - 開発環境（Rust のツールチェーン、リンカ、C ランタイム）を、誰がいつ作っても同じものにしたい。
 - 確かめるときは、WSL の相互運用で exe を直接起動する。
