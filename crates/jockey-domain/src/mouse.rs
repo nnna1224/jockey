@@ -238,6 +238,11 @@ impl MouseState {
         gone
     }
 
+    /// 入力を取りこぼしたとき、ダブルクリックの 1 回目の記録を捨てる（取りこぼしをまたいでまとめない。ADR-0006 の 5）。
+    pub fn forget_click(&mut self) {
+        self.pending = None;
+    }
+
     /// 表示停止に入ったとき、押下状態とダブルクリックの 1 回目の記録を捨てる（MOU-R-6、MOU-INV-6）。
     pub fn stop(&mut self) {
         *self = Self::default();

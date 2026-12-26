@@ -2,6 +2,7 @@
 //! （構成 4 節・8 節の 1、APP-R-3、APP-R-4）。
 #![windows_subsystem = "windows"]
 
+mod already_running;
 mod clock;
 mod event_loop;
 mod exit_confirm;

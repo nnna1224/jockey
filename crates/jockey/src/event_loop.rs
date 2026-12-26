@@ -6,9 +6,10 @@ use jockey_app::{Effect, Engine, Event, Millis, SystemInfo, UiCommand};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG,
-    PostQuitMessage, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER,
+    PostMessageW, PostQuitMessage, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER,
 };
 
+use crate::already_running;
 use crate::exit_confirm::{self, Answer};
 use crate::failure::{Failure, at};
 use crate::input::{self, InputGuard};
@@ -22,8 +23,6 @@ const WM_APP_INPUT: u32 = WM_APP + 1;
 /// トレイからの知らせ（`WPARAM` が `tray::Notice`）。
 const WM_APP_TRAY: u32 = WM_APP + 3;
 const TIMER_ID: usize = 1;
-/// 二重起動を知らせたときの暫定の通知（反復 3 で設定ウィンドウを開く動きに置き換える。APP-R-4）。
-const ALREADY_RUNNING: &str = "JocKey はすでに起動しています";
 
 /// メインスレッドだけが持つ状態（ADR-0006 の 2）。落とす順（入力 → 表示 → トレイ）で片付ける。
 struct App {
@@ -92,50 +91,74 @@ fn system_event() -> Event {
     })
 }
 
+/// 置き場の `App` に届いたか。
+enum Access {
+    /// 処理した（準備の前と片付けの後で `App` がないときは、何もせずにこれを返す）。
+    Done,
+    /// 使っている最中に呼び直された（`App` の処理の中で配られた）。後で処理し直す。
+    Busy,
+}
+
 extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    match message {
+    let access = match message {
         WM_APP_INPUT => with_app(App::on_input),
         WM_TIMER if wparam.0 == TIMER_ID => with_app(App::on_tick),
-        WM_APP_SECOND_INSTANCE => with_app(|app| app.tray.announce(ALREADY_RUNNING)),
+        // メッセージボックスはモーダルなループに入るので、`App` を借りずに出す（出ている間も入力と操作を処理する）
+        WM_APP_SECOND_INSTANCE => {
+            already_running::show();
+            Access::Done
+        }
         WM_APP_TRAY => match Notice::from_wparam(wparam) {
             Some(Notice::TogglePause) => with_app(App::toggle_pause),
             Some(Notice::SettingChange) => with_app(|app| app.handle_now(system_event())),
-            // 確認はモーダルなループに入るので、`App` を借りずに出す（確認中も入力と操作を処理する）
+            // 確認も同じく、`App` を借りずに出す
             Some(Notice::Exit) => {
                 if let Answer::Exit = exit_confirm::ask() {
                     // SAFETY: このスレッドのメッセージループに終わりを知らせる。
                     unsafe { PostQuitMessage(0) };
                 }
+                Access::Done
             }
             Some(Notice::EndSession) => end_session(),
-            None => {}
+            None => Access::Done,
         },
         // SAFETY: OS から受けた引数をそのまま既定の手続きに渡す。
         _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    };
+    if let Access::Busy = access {
+        // 落とすと、入力の起こし済みが立ったまま残って入力が止まり、片付けを飛ばすので、自分にポストし直す。
+        // ポストしたメッセージは、使っている最中の処理が戻ってメッセージループに帰ってから配られる。
+        // SAFETY: 受けた値をそのまま、自分のスレッドの自分のウィンドウへポストする。
+        let _ = unsafe { PostMessageW(Some(hwnd), message, wparam, lparam) };
     }
     LRESULT(0)
 }
 
-/// 置き場の `App` を使う。準備の前と片付けの後と、使っている最中に呼び直されたときは何もしない。
-fn with_app(handle: impl FnOnce(&mut App)) {
-    APP.with(|cell| {
-        if let Ok(mut app) = cell.try_borrow_mut()
-            && let Some(app) = app.as_mut()
-        {
-            handle(app);
+/// 置き場の `App` を使う。
+fn with_app(handle: impl FnOnce(&mut App)) -> Access {
+    APP.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut app) => {
+            if let Some(app) = app.as_mut() {
+                handle(app);
+            }
+            Access::Done
         }
-    });
+        Err(_) => Access::Busy,
+    })
 }
 
 /// サインアウト・シャットダウン：確認を出さずに、戻る前に入力・表示・トレイを片付ける（APP-R-16、APP-INV-8）。
-fn end_session() {
-    APP.with(|cell| {
-        if let Ok(mut app) = cell.try_borrow_mut() {
+/// `App` を使っている最中なら、その処理が戻った直後に片付ける（ポストし直す）。
+fn end_session() -> Access {
+    APP.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut app) => {
             drop(app.take());
+            // SAFETY: このスレッドのメッセージループに終わりを知らせる。
+            unsafe { PostQuitMessage(0) };
+            Access::Done
         }
-    });
-    // SAFETY: このスレッドのメッセージループに終わりを知らせる。
-    unsafe { PostQuitMessage(0) };
+        Err(_) => Access::Busy,
+    })
 }
 
 impl App {

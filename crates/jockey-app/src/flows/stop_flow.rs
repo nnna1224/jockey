@@ -42,9 +42,13 @@ pub(crate) fn accept_snapshot(state: &mut State, made_at: Millis) -> bool {
     true
 }
 
-/// 入力を取りこぼしたら取り直し待ちに入る（ADR-0006 の 5）。表示停止中は解除のときに取り直すので何もしない。
+/// 入力を取りこぼしたら、ダブルクリックの 1 回目の記録を捨てて取り直し待ちに入る（ADR-0006 の 5、MOU-R-16）。
+/// 表示停止中は、記録は入ったときに捨てており、解除のときに取り直すので何もしない。
 pub(crate) fn lose_input(state: &mut State, now: Millis) -> Option<Effect> {
-    (!state.stop.is_stopped()).then(|| restart_resync(state, now))
+    (!state.stop.is_stopped()).then(|| {
+        state.mouse.forget_click();
+        restart_resync(state, now)
+    })
 }
 
 fn restart_resync(state: &mut State, now: Millis) -> Effect {

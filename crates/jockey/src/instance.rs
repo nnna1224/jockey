@@ -49,7 +49,7 @@ pub(crate) fn acquire() -> Result<Acquired> {
     }
 }
 
-/// 1 つ目のメインのウィンドウを（起動の途中なら探し直して）見つけ、前面に出る権利を渡してから知らせる。
+/// 1 つ目のメインのウィンドウを（起動の途中なら探し直して）見つけ、前面に出る権利を渡せれば渡してから知らせる。
 /// 見つからなければ何もしない（ADR-0009）。
 pub(crate) fn notify_running() {
     let Some(main) = (0..RETRY_COUNT).find_map(|attempt| {
@@ -63,7 +63,8 @@ pub(crate) fn notify_running() {
     };
     let mut process = 0;
     // SAFETY: 見つけたウィンドウのプロセスを読み、その相手に前面に出る権利を渡し、値だけのメッセージをポストする。
-    // 渡せない（自分が前面にない）ときと、相手が終わっていてポストできないときは、知らせないまま終わる。
+    // 権利を渡せない（自分が前面にない）ときもポストはする（相手は前面に出られないことがあるだけ）。
+    // 相手が終わっていてポストできないときは、知らせないまま終わる。
     unsafe {
         GetWindowThreadProcessId(main, Some(&mut process));
         let _ = AllowSetForegroundWindow(process);

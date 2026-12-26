@@ -9,15 +9,16 @@ use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFY_ICON_MESSAGE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFY_ICON_MESSAGE,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos,
-    IDI_APPLICATION, IDI_WARNING, LoadIconW, MENU_ITEM_FLAGS, MF_CHECKED, MF_SEPARATOR, MF_STRING,
-    PostMessageW, RegisterWindowMessageW, SendMessageW, SetForegroundWindow, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WS_EX_TOOLWINDOW, WS_POPUP,
+    AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, DefWindowProcW, DestroyMenu,
+    DestroyWindow, GetCursorPos, IDI_APPLICATION, IDI_WARNING, LoadIconW, MENU_ITEM_FLAGS,
+    MF_CHECKED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW,
+    SendMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -89,6 +90,9 @@ pub(crate) fn create(main: HWND, message: u32) -> Result<Tray> {
         None,
     )?;
     let tray = Tray { hwnd };
+    // 管理者として動くときも、普通の権限のエクスプローラーからの作り直しの知らせを通す（UIPI）。
+    // SAFETY: 自分のウィンドウの、1 つのメッセージの受け入れの設定を変える。通せなくても、作り直しの後に出し直せないだけ。
+    let _ = unsafe { ChangeWindowMessageFilterEx(hwnd, taskbar_created(), MSGFLT_ALLOW, None) };
     let look = Look::Showing;
     LINK.set(Some(Link {
         main,
@@ -106,17 +110,6 @@ impl Tray {
             LINK.set(Some(Link { look, ..link }));
             let _ = notify(self.hwnd, NIM_MODIFY, look);
         }
-    }
-
-    /// アイコンから通知（バルーン）を出す。
-    pub(crate) fn announce(&self, text: &str) {
-        let mut data = icon_data(self.hwnd);
-        data.uFlags = NIF_INFO;
-        data.dwInfoFlags = NIIF_INFO;
-        copy_text(&mut data.szInfoTitle, "JocKey");
-        copy_text(&mut data.szInfo, text);
-        // SAFETY: 埋めた構造体を渡す。出せなくても常駐は続ける。
-        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
     }
 }
 

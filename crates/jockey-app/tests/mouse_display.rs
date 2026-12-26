@@ -371,3 +371,14 @@ fn mou_r_16_click_across_stop_is_not_double() {
         .mouse_down(Left);
     assert_eq!(run.texts(), strs(&["左クリック"]));
 }
+
+// MOU-R-16, ADR-0006 の 5（例外）：取りこぼしをまたいだ 2 回目はダブルクリックにしない
+#[test]
+fn mou_r_16_click_across_input_lost_is_not_double() {
+    let run = Run::started()
+        .click(Left)
+        .lose_input()
+        .snapshot([])
+        .mouse_down(Left);
+    assert_eq!(run.texts(), strs(&["左クリック", "左クリック"]));
+}
