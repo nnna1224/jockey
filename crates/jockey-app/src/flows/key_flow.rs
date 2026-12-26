@@ -73,6 +73,12 @@ fn apply(list: &mut DisplayList<Item>, action: KeyAction, now: Millis) -> bool {
             list.release_held(now, Item::is_modifier_only);
             return false;
         }
+        KeyAction::Tap(stroke) => {
+            // 修飾キー単独の項目は最も新しいので、消してから足すと置き換えと同じ並びで、押し出しも起きない
+            // （KEY-R-8, KEY-R-23, KEY-INV-14）。押した時刻に離すので秒数は添わない（KEY-R-11）
+            list.remove_held(Item::is_modifier_only);
+            list.push_released(Item::key(stroke, now), now);
+        }
     }
     true
 }

@@ -15,6 +15,7 @@ pub const ALT: Key = Key::Modifier(Modifier::Alt, Side::Left);
 pub const WIN: Key = Key::Modifier(Modifier::Win, Side::Left);
 pub const ENTER: Key = Key::Main(MainKey::Named(NamedKey::Enter));
 pub const ARROW_RIGHT: Key = Key::Main(MainKey::Named(NamedKey::ArrowRight));
+pub const TAB: Key = Key::Main(MainKey::Named(NamedKey::Tab));
 
 /// 文字キー。`cap` はキーの名前（英字はどちらの大小でもよい）。
 pub fn ch(cap: char) -> Key {

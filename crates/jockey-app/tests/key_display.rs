@@ -844,3 +844,91 @@ fn key_r_22_does_not_apply_to_modifier_only_item() {
     let run = Run::started().press(CTRL).press(SHIFT).up(SHIFT).wait(1000);
     assert_eq!(run.texts(), strs(&["Ctrl + Shift 1.0秒"]));
 }
+
+// KEY-R-23, KEY-R-8：修飾キーを押したまま押すの届かない Tab を 3 回離すと、離すたびに組み合わせが確定する
+#[test]
+fn key_r_23_alt_tab_three_times_shows_each_on_release() {
+    let run = Run::started().press(ALT).wait(200);
+    assert_eq!(run.texts(), strs(&["Alt"]));
+    let run = run.up(TAB);
+    assert_eq!(
+        run.texts(),
+        strs(&["Alt + Tab"]),
+        "修飾キー単独の項目を置き換える"
+    );
+    assert_eq!(
+        run.deadline(),
+        Some(run.now + 500),
+        "残った Alt の期限（KEY-R-22）。表示時間（2.0 秒）はそれより後"
+    );
+    let run = run.wait(300).up(TAB).wait(300).up(TAB).wait(300).up(ALT);
+    assert_eq!(run.texts(), strs(&["Alt + Tab", "Alt + Tab", "Alt + Tab"]));
+    assert_eq!(run.opacities(), [1.0, 1.0, 1.0]);
+}
+
+// KEY-R-23：確定した項目は離した時点から表示時間を数え、秒数を添えない
+#[test]
+fn key_r_23_tapped_item_counts_from_release_without_seconds() {
+    let run = Run::started().press(ALT).up(TAB);
+    let released = run.now;
+    let run = run.up(ALT).wait(1999);
+    assert_eq!(run.now - released, 2000);
+    assert_eq!(run.texts(), strs(&["Alt + Tab"]));
+    assert_eq!(run.opacities(), [1.0]);
+    assert_eq!(run.wait(150).opacities(), [0.5]);
+}
+
+// KEY-R-23, KEY-R-22：Alt を押し続けて残った Alt の項目が出た後の Tab は、その項目を置き換える
+#[test]
+fn key_r_23_leftover_alt_item_is_replaced_by_next_tab() {
+    let run = Run::started().press(ALT).up(TAB).wait(500);
+    assert_eq!(run.texts(), strs(&["Alt + Tab", "Alt 0.5秒"]));
+    let run = run.wait(500).up(TAB).up(ALT);
+    assert_eq!(run.texts(), strs(&["Alt + Tab", "Alt + Tab"]));
+}
+
+// KEY-R-23：Win + Tab
+#[test]
+fn key_r_23_win_tab() {
+    let run = Run::started().press(WIN).up(TAB).up(WIN);
+    assert_eq!(run.texts(), strs(&["Win + Tab"]));
+}
+
+// KEY-R-23（例外）：修飾キーなしで押すのない離すが来ても何も出さない
+#[test]
+fn key_r_23_unpressed_release_without_modifier_shows_nothing() {
+    let run = Run::started().up(TAB).wait(1000);
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-23, KEY-R-18（例外）：起動前から押していたキーの離すは、修飾キーを押していても表示しない
+#[test]
+fn key_r_23_release_of_key_pressed_before_launch_is_ignored() {
+    let run = Run::launched().snapshot([TAB]).press(ALT).up(TAB).up(ALT);
+    assert_eq!(run.texts(), strs(&["Alt"]));
+}
+
+// KEY-R-23, KEY-R-18（例外）：起動前から押していた修飾キーだけを押しているときの離すは表示しない
+#[test]
+fn key_r_23_suppressed_modifier_does_not_count() {
+    let run = Run::launched().snapshot([ALT]).up(TAB);
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-23, KEY-R-15（例外）：表示停止中は表示しない
+#[test]
+fn key_r_23_nothing_is_shown_while_stopped() {
+    let run = Run::started().toggle_pause().press(ALT).up(TAB).up(ALT);
+    assert!(run.texts().is_empty());
+}
+
+// KEY-R-23, KEY-R-22（例外）：残った修飾キーが他の押下中の項目に含まれていれば、残ったキーの項目は出さない
+#[test]
+fn key_r_23_no_leftover_when_modifier_is_shown_in_held_item() {
+    let run = Run::started()
+        .press(ALT)
+        .type_down(ch('A'), 'a')
+        .up(TAB)
+        .wait(500);
+    assert_eq!(run.texts(), strs(&["Alt + A 0.5秒", "Alt + Tab"]));
+}

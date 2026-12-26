@@ -292,6 +292,8 @@ pub enum KeyAction {
     Release(Released),
     /// 修飾キー単独の項目を離す（KEY-R-9, KEY-R-12）。
     ReleaseModifierOnly,
+    /// 押下中の修飾キー単独の項目があれば消し、押して離した項目を足す（秒数なし。KEY-R-8, KEY-R-23）。
+    Tap(KeyStroke),
 }
 
 /// 表示列から読んだ、F1 が判断に使う項目。`key_flow` が作る。
@@ -352,16 +354,19 @@ pub struct KeyState {
 }
 
 impl KeyState {
-    /// キー入力を認識する（KEY-R-2, KEY-R-4〜KEY-R-9, KEY-R-12, KEY-R-18, KEY-R-19, KEY-R-21, KEY-R-22）。
+    /// キー入力を認識する（KEY-R-2, KEY-R-4〜KEY-R-9, KEY-R-12, KEY-R-18, KEY-R-19, KEY-R-21〜KEY-R-23）。
     pub fn recognize(
         &mut self,
         event: KeyEvent,
         now: Millis,
         shown: &Shown<'_>,
     ) -> Option<KeyAction> {
-        match event.edge {
-            Edge::Down(typed) => self.press(event.key, typed, now, shown.merge_target),
-            Edge::Up => {
+        match (event.edge, event.key) {
+            (Edge::Down(typed), key) => self.press(key, typed, now, shown.merge_target),
+            (Edge::Up, Key::Main(key)) if self.is_unpressed_release(key) => {
+                Some(self.tap(key, now, shown))
+            }
+            (Edge::Up, _) => {
                 let action = self.release(event.key);
                 if let Some(KeyAction::Release(released)) = &action {
                     self.follow_release(released, now, shown);
@@ -455,6 +460,34 @@ impl KeyState {
             .flatten()
             .map(|&(modifier, side)| Key::Modifier(modifier, side))
             .chain(self.held_keys.iter().map(|held| Key::Main(held.key)))
+    }
+
+    /// 押すが届かずに離すだけ届いた通常キーで、修飾キーが押されているか（KEY-R-23）。
+    fn is_unpressed_release(&self, key: MainKey) -> bool {
+        self.held(key).is_none()
+            && !self.suppressed.contains(&Key::Main(key))
+            && !self.held_modifiers().is_empty()
+    }
+
+    /// いま押して離したものとして、押されている修飾キーとの組み合わせを返す。入力される文字は届いていない
+    /// のでキー名で表す。離した後は、押して離したときと同じく残った修飾キーを待つ（KEY-R-22, KEY-R-23）。
+    fn tap(&mut self, key: MainKey, now: Millis, shown: &Shown<'_>) -> KeyAction {
+        let modifiers = self.held_modifiers();
+        self.combine();
+        // 置き換えで消える修飾キー単独の項目は、残った修飾キーを見せている項目に数えない
+        let visible = shown
+            .held
+            .iter()
+            .any(|stroke| !stroke.is_modifier_only() && stroke.shares(modifiers, &[]));
+        self.leftover = if visible {
+            Leftover::NoWait
+        } else {
+            Leftover::Waiting {
+                mains: Vec::new(),
+                since: now,
+            }
+        };
+        KeyAction::Tap(KeyStroke(single(modifiers, key, None)))
     }
 
     fn held(&self, key: MainKey) -> Option<HeldMain> {
