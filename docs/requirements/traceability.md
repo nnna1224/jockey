@@ -57,7 +57,7 @@ R1 の要件 ID ごとに、確かめるテストと実機での確認をまと�
 | NFR-2 | QAS | `nfr_2_redraw_only_when_display_changes`<br>`nfr_2_deadline_is_display_end_then_fade_frames_then_none`<br>`pbt_4_nfr_2_key_inv_10_15_mou_inv_8_ov_r_3_4_deadlines_fade_and_expiry` | QAS-2-1〜QAS-2-5。描き直しの期限は自動テストでも確かめる。E-RD-4・E-TH-4 |
 | NFR-3 | QAS | `key_r_17_mou_r_8_core_crates_cannot_touch_files_or_network` | QAS-3-1〜QAS-3-3。domain・app がファイル・ネットワークに触れられないことは自動テストで確かめる |
 | NFR-4 | QAS | — | QAS-4-1〜QAS-4-3。E-ST-1 |
-| NFR-5 | QAS | — | QAS-5-1〜QAS-5-3 |
+| NFR-5 | QAS | — | QAS-5-1・QAS-5-2（QAS-5-3 の Windows 10 は対象外。Q-8） |
 
 ### F1 キー入力の表示（key-display.md）
 

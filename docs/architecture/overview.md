@@ -14,7 +14,7 @@ JocKey（押したキーとマウス操作を画面に重ねて表示する Wind
 | NFR-2 軽量 | 何も動いていないときはタイマーを止め、メインスレッドは眠る（`Engine::next_deadline` が `None`。7 節）。マウスの移動だけのイベントは入力スレッドで捨てる（MOU-INV-7）。依存 DLL は Windows 標準だけで、exe は 1 つ（ADR-0002、ADR-0005） |
 | NFR-3 安全 | 入力内容を処理して状態に持つのは domain と app だけで、両クレートは `no_std` で、domain は依存なし、app の依存は domain だけなので、ファイルにもネットワークにも触れられない（ADR-0003）。Shell の `input` とキューは入力をメモリ上で渡すだけ。Shell でファイルに触れるのは `settings_file` だけで、書くのは `Settings` だけ（ADR-0008、APR-INV-7。10 節の検査） |
 | NFR-4 痕跡を残さない | JocKey が書くのは exe のフォルダの `jockey.ini` と保存中の `jockey.ini.tmp` だけ（ADR-0008）。二重起動の判定は実行中だけのミューテックスとウィンドウで行う（ADR-0009、APP-R-17）。Windows 自身が残す記録は対象外（Q-APP-11 で決定）で、Windows に記録を残させるトースト・バルーン通知は使わない（9 節） |
-| NFR-5 対応する OS | Windows 10 1703 以降と Windows 11 の x64。この下限は PerMonitorV2（1703 から。ADR-0007）から来る。キーの文字を求める `ToUnicodeEx` の「キーボードの状態を変えない」指定（1607 から。ADR-0004）は、この範囲のすべての OS で使える |
+| NFR-5 対応する OS | Windows 11 の x64（Q-8）。マニフェストで宣言する PerMonitorV2（ADR-0007）と、キーの文字を求める `ToUnicodeEx` の「キーボードの状態を変えない」指定（ADR-0004）は、Windows 11 のどの版でも使える。Windows 10 を拒む処理は持たない |
 
 ## 2. C4：Context
 
@@ -420,7 +420,7 @@ sequenceDiagram
 | Q-PRV-1〜Q-PRV-12 | `privacy`・`privacy_flow`・`hotkey`・`focus`（Q-PRV-7 は `settings_doc` も） |
 
 ## 12. 工程 3 で確かめる実験
-実機の Windows 10・11（JIS 配列と Microsoft IME、US 配列）で、小さな使い捨ての exe か、反復ごとの JocKey で確かめる。合格の目安と落ちたときの対応は、各 ADR の表が正である。ここでは一覧と結果だけを持つ。「結果」の空欄は未実施。反復 1・2 の結果は、反復ごとに作った JocKey を開発者の実機（Windows 11、DPI 144）で動かし、PowerShell から送った入力（修飾キー単独と F24 だけ）とスクリーンショット・Get-Process で確かめたもの（2026-12-26）。
+実機の Windows 11（JIS 配列と Microsoft IME、US 配列）で、小さな使い捨ての exe か、反復ごとの JocKey で確かめる。合格の目安と落ちたときの対応は、各 ADR の表が正である。ここでは一覧と結果だけを持つ。「結果」の空欄は未実施。反復 1・2 の結果は、反復ごとに作った JocKey を開発者の実機（Windows 11、DPI 144）で動かし、PowerShell から送った入力（修飾キー単独と F24 だけ）とスクリーンショット・Get-Process で確かめたもの（2026-12-26）。
 
 | ID | 確かめること | 正 | 結果 |
 |---|---|---|---|

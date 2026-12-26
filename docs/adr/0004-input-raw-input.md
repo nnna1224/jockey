@@ -19,7 +19,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
 - 要件からの制約：
   - NFR-1・KEY-R-16・MOU-R-7・MOU-INV-4：入力を観察するだけで、システム全体の入力を止めない・変えない・遅らせない。
   - NFR-2：exe 1 つ（フック用 DLL を同梱しない）。NFR-4・APP-R-17：フォルダの外へ書かない（`LowLevelHooksTimeout` などレジストリの調整は不可）。
-  - NFR-5：Windows 10 1703 以降と Windows 11（x64）。
+  - NFR-5：Windows 11（x64）。
   - OV-R-5・KEY-R-11：長押しの秒数は押した時刻から数え、オートリピートは使わない → 押した時刻とリピートの識別が要る。
   - OV-R-7・KEY-R-18・MOU-R-13：押下を受け取っていないキー・ボタンは離すまで使わない → 起動時・表示停止の解除時に押下中のものを知る必要がある。
   - KEY-R-2・KEY-R-4・KEY-INV-16・Q-KEY-12（決定）：文字キーは押した瞬間の配列・Shift・Caps Lock で実際に入力される文字（Shift なしの英字は小文字）。
@@ -31,7 +31,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
   - LL フックはシステムが導入スレッドの応答を待つ同期呼び出しで、詰まるとシステムの入力が止まる。タイムアウトすると Windows 7 以降は黙って外され、アプリは知る手段がない。Microsoft は多くの場合 Raw Input を勧めている〔MS：LowLevelKeyboardProc〕。
   - Raw Input（RIDEV_INPUTSINK）は前面でなくても WM_INPUT が非同期にポストされる〔MS：RAWINPUTDEVICE〕。RAWKEYBOARD に時刻の欄はない〔MS：RAWKEYBOARD〕。
   - どちらもオートリピートを示すフラグを持たない〔MS〕。
-  - ToUnicodeEx の wFlags bit 2（0x4）は「キーボードの状態を変えない」（Microsoft の文書では Windows 10 1607 以降。NFR-5 の下限 1703 はそれより後なので、対象のすべての OS で使える）。立てないと前面アプリのデッドキー等の入力を壊しうる〔MS：ToUnicodeEx〕。
+  - ToUnicodeEx の wFlags bit 2（0x4）は「キーボードの状態を変えない」（Microsoft の文書では Windows 10 1607 以降。NFR-5 の範囲の Windows 11 はすべてそれより後なので、対象のすべての OS で使える）。立てないと前面アプリのデッドキー等の入力を壊しうる〔MS：ToUnicodeEx〕。
   - uiAccess=true は Authenticode 署名と安全な場所へのインストールが必須〔MS：Security Considerations for Assistive Technologies〕。
 
 ## Decision
@@ -74,7 +74,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
   - 押した時刻と位置は `GetMessageTime` / `GetMessagePos` で代用する（精度は E-IN-2・E-IN-4）。
   - 左右・E0/E1・テンキーの「偽 Shift」・Pause の E1 列などの変換表を自前で持つ（純粋関数にして単体テストする）。
   - 注入かどうかを公式に見分ける手段がない（OV-R-11 では見分ける必要がない）。
-  - ToUnicodeEx の 0x4 は Windows 10 1607 より前では使えないが、NFR-5 の下限（1703）はそれより後なので、対象の OS では制約にならない。
+  - ToUnicodeEx の 0x4 は Windows 10 1607 より前では使えないが、NFR-5 の範囲（Windows 11）では制約にならない。
   - 管理者として動くアプリが前面の間と、安全なデスクトップ（UAC・Ctrl+Alt+Del）の間は入力が届かない見込み（OV-R-10。〔未確認 → E-IN-6〕）。その間に離したキーが「押したまま」に残りうる（Q-KEY-8、Q-MOU-10。未解決 1）。
   - 入力スレッドは、文字を求めるためだけに Shift の押下と Caps Lock を自分でも読む（Domain の修飾キーの追跡とは別。押した瞬間の値が要るため）。
   - Windows が先に取るキー（Alt・Win を押したままの `Tab`）は押すが届かない（E-IN-8）。離すから組み合わせを補う（KEY-R-23）が、表示は離した瞬間になり、秒数は出せない。
@@ -91,7 +91,7 @@ Accepted（2026-12-25。工程 3 の実験 E-IN-1・E-IN-2・E-IN-3・E-IN-5 の
 | リピート除去を入力スレッドで行う | 不採用 | OV-R-7 の「受け取っていない押下」の集合（Domain が `resync` で持つ）と同じ集合で判定する必要があり、Domain に置けば Linux でテストできる |
 
 ## 工程 3 で確かめる実験
-各 10〜50 行程度の使い捨て exe。実機 Windows 10 / 11、JIS 配列 + Microsoft IME と US 配列。
+各 10〜50 行程度の使い捨て exe。実機 Windows 11、JIS 配列 + Microsoft IME と US 配列。
 
 | ID | 確かめること | 合格条件 | 落ちたら |
 |---|---|---|---|
