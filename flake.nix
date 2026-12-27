@@ -28,6 +28,8 @@
           mingw.stdenv.cc
           # tools/check-nfr.sh がソースを検査するため
           pkgs.ripgrep
+          # tools/package-release.sh がリリースの zip を作るため
+          pkgs.zip
           # tools/make-icons.sh でアイコンを作り直すため（ビルドには要らない）
           pkgs.imagemagick
           pkgs.librsvg

@@ -3,6 +3,8 @@
 ## Status
 Accepted（2026-12-25）
 
+2026-12-27 追記：配るのは zip で、exe のほかにライセンスの文書（`LICENSE`・`THIRD-PARTY-NOTICES.txt`）を入れる（`tools/package-release.sh`）。動くのに要るのは exe 1 つのまま（NFR-2）。
+
 ## Context
 - 開発は WSL（NixOS）の上で行う。できる exe は Windows 11 の x64 で動く必要がある（NFR-5）。
 - 配るのは exe 1 つで、Windows に標準で入っている DLL 以外に頼らない（NFR-2）。

@@ -25,8 +25,8 @@
 <br>
 
 <p align="center">
-  <img src="assets/readme/demo.gif" width="800" alt="メモ帳で hello world! と打ち、Shift + ↑ で選んで Ctrl + C でコピーし、↓ を長押しする様子。画面の右下に、押したキーが縦に並んで表示される"><br>
-  <sub>メモ帳で入力したときの表示</sub>
+  <img src="assets/readme/demo.gif" width="800" alt="Windows 11 のメモ帳で hello world! と打ち、Shift + ↑ で選んで Ctrl + C でコピーし、↓ を長押しする様子。画面の右下に、押したキーが縦に並んで表示される"><br>
+  <sub>Windows 11 のメモ帳の上で JocKey を動かしたところ。Used with permission from Microsoft.</sub>
 </p>
 
 <br>
@@ -66,8 +66,8 @@
 
 ## ダウンロード
 
-1. [Releases](https://github.com/nnna1224/jockey/releases/latest) から `jockey.exe` をダウンロードします。
-2. 好きなフォルダ（例：`C:\Tools\JocKey`）に置きます。インストーラーはありません。
+1. [Releases](https://github.com/nnna1224/jockey/releases/latest) から `jockey-<版>-x64.zip`（例：`jockey-1.0.0-x64.zip`）をダウンロードします。中身は `jockey.exe`・`LICENSE`・`THIRD-PARTY-NOTICES.txt` です。
+2. zip を展開して、好きなフォルダ（例：`C:\Tools\JocKey`）に置きます。インストーラーはありません。
 3. `jockey.exe` をダブルクリックします。タスクトレイにアイコンが出れば起動しています。
 
 > [!NOTE]
@@ -106,7 +106,8 @@ JocKey を終了してから、`jockey.exe` を置いたフォルダごと消し
 ## 設定
 
 <p align="center">
-  <img src="assets/readme/settings.png" width="460" alt="JocKey の設定ウィンドウ：表示先のモニタ、表示する隅、文字サイズ、一時停止、終了と閉じるのボタン">
+  <img src="assets/readme/settings.png" width="460" alt="JocKey の設定ウィンドウ：表示先のモニタ、表示する隅、文字サイズ、一時停止、終了と閉じるのボタン"><br>
+  <sub>Used with permission from Microsoft.</sub>
 </p>
 
 設定ウィンドウで変えた値は、すぐに表示に反映され、その場で保存されます。保存のボタンはありません。
@@ -169,6 +170,7 @@ exe は `target/x86_64-pc-windows-gnu/release/jockey.exe` にできます。
 |---|---|
 | `nix develop -c cargo test-core` | 表示の規則（`jockey-domain`・`jockey-app`）のテストを Linux で実行する |
 | `nix develop -c tools/check-nfr.sh` | release の exe とソースを検査する（大きさ・依存・使う API など） |
+| `nix develop -c tools/package-release.sh` | release の exe を作り、配る zip（`target/release-package/jockey-<版>-x64.zip`）と SHA-256 を作る |
 
 <details>
 <summary><b>開発者向けの文書</b></summary>
@@ -188,4 +190,8 @@ exe は `target/x86_64-pc-windows-gnu/release/jockey.exe` にできます。
 
 [MIT License](LICENSE) © 2026 nnna1224
 
-アイコン・ロゴを含め、このリポジトリのすべてのファイルが MIT License の対象です。
+アイコン・ロゴを含め、このリポジトリのファイルは MIT License の対象です。ただし、`assets/readme/` のスクリーンショットと GIF に写る Microsoft の製品の画面は MIT License の対象外で、権利は Microsoft にあります。
+
+exe に含まれる第三者のソフトウェアのライセンスは [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) にあります。
+
+Microsoft、Windows は Microsoft グループの企業の商標です。JocKey は Microsoft とは関係ありません。

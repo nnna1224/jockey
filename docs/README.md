@@ -6,7 +6,7 @@ JocKey の文書を [Diátaxis](https://diataxis.fr/) の区分で並べる（DO
 
 | 文書 | 内容 |
 |---|---|
-| [README](../README.md) | ダウンロード・使い方・設定・アンインストール・ビルドとテストの手順 |
+| [README](../README.md) | ダウンロード・使い方・設定・アンインストール・ビルド・テスト・配る zip の作り方の手順 |
 
 ## Reference（仕様と記録）
 
@@ -22,6 +22,7 @@ JocKey の文書を [Diátaxis](https://diataxis.fr/) の区分で並べる（DO
 | [要件とテストの対応表](requirements/traceability.md) | R1 の要件 ID ごとの、確かめるテストと実機での確認 |
 | [品質特性のシナリオ](quality.md) | NFR ごとの刺激・環境・応答・測定、目標値と結果、利用者が行う測定の手順 |
 | [構成](architecture/overview.md) | C4 の図、クレートとモジュール、公開 API、処理の流れ、スレッド、境界の守り方、実装の状況 |
+| [第三者のソフトウェアの表示](../THIRD-PARTY-NOTICES.txt) | exe に静的に含まれる第三者のソフトウェアの著作権の表示とライセンスの原文、出典と版 |
 
 ## Explanation（設計の背景）
 

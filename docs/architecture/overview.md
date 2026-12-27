@@ -130,10 +130,12 @@ jockey/
 │                             # [profile.release] lto = true, codegen-units = 1
 ├─ clippy.toml                # disallowed-methods / disallowed-types（10 節）
 ├─ .cargo/config.toml         # alias test-core（domain と app を Linux 向けにテスト）
-├─ flake.nix                  # ADR-0002（アイコンを作り直すツールも入れる）
+├─ flake.nix                  # ADR-0002（zip を作るツールと、アイコンを作り直すツールも入れる）
 ├─ assets/icon/               # jockey.svg（図柄）、jockey.ico・jockey-paused.ico（生成物もリポジトリに入れる）、
 │                             # jockey-logo.svg（文字入り）、source/（受け取った元の SVG）
 ├─ tools/make-icons.sh        # jockey.svg から 2 つの .ico を作り直す（ビルドには要らない）
+├─ tools/package-release.sh   # 配る zip と SHA-256 を作る（中身は README のダウンロード）
+├─ THIRD-PARTY-NOTICES.txt    # exe に静的に含まれる第三者のソフトウェアの著作権の表示とライセンス（zip に入れる）
 ├─ docs/requirements/  docs/architecture/  docs/adr/
 └─ crates/
    ├─ jockey-domain/          # lib。#![no_std] + alloc、#![forbid(unsafe_code)]。依存なし
