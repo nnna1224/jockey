@@ -172,6 +172,8 @@ exe は `target/x86_64-pc-windows-gnu/release/jockey.exe` にできます。
 | `nix develop -c tools/check-nfr.sh` | release の exe とソースを検査する（大きさ・依存・使う API など） |
 | `nix develop -c tools/package-release.sh` | release の exe を作り、配る zip（`target/release-package/jockey-<版>-x64.zip`）と SHA-256 を作る |
 
+リリースは、`Cargo.toml` の版と同じタグ（例：`v1.0.0`）を push すると、GitHub Actions がテストと検査をしてから zip を作り、Releases に公開します（[ADR-0011](docs/adr/0011-release-on-tag.md)）。
+
 <details>
 <summary><b>開発者向けの文書</b></summary>
 <br>

@@ -1,0 +1,61 @@
+# v1.2.3 のようなタグを push したときだけ動き、配る zip を作って GitHub Releases に公開する。
+# Actions の時間を使わないため：
+# - タグの push のときだけ動く（main への push や PR では動かない）
+# - キャッシュは使わない。タグで保存したキャッシュは、次のタグからは読めないため
+# - アイコンの道具を除いた devShell（.#ci）を使い、取ってくるものを減らす
+# - 時間の上限を決め、止まったまま時間を使い続けないようにする
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # リリースを作り、zip を添付するため
+    steps:
+      # 外部の action は、書き換えられないようにコミットの SHA で固定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: タグと Cargo.toml の版が同じか確かめる
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::タグ $GITHUB_REF_NAME と Cargo.toml の版 $version が違う"
+            exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      - name: テスト
+        run: nix develop .#ci -c cargo test-core --locked
+
+      - name: 品質の検査
+        run: nix develop .#ci -c tools/check-nfr.sh
+
+      - name: zip を作る
+        run: nix develop .#ci -c tools/package-release.sh
+
+      - name: リリースを公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip=target/release-package/jockey-$VERSION-x64.zip
+          sha=$(cut -d' ' -f1 "$zip.sha256")
+          echo "jockey-$VERSION-x64.zip の SHA-256：\`$sha\`" >notes.md
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --title "JocKey $GITHUB_REF_NAME" --notes-file notes.md --generate-notes --verify-tag

@@ -130,7 +130,8 @@ jockey/
 │                             # [profile.release] lto = true, codegen-units = 1
 ├─ clippy.toml                # disallowed-methods / disallowed-types（10 節）
 ├─ .cargo/config.toml         # alias test-core（domain と app を Linux 向けにテスト）
-├─ flake.nix                  # ADR-0002（zip を作るツールと、アイコンを作り直すツールも入れる）
+├─ flake.nix                  # ADR-0002（zip を作るツールと、アイコンを作り直すツールも入れる）。CI 用の devShell .#ci（ADR-0011）
+├─ .github/workflows/release.yml  # タグの push でテスト・検査・zip の作成・リリースの公開（ADR-0011）
 ├─ assets/icon/               # jockey.svg（図柄）、jockey.ico・jockey-paused.ico（生成物もリポジトリに入れる）、
 │                             # jockey-logo.svg（文字入り）、source/（受け取った元の SVG）
 ├─ tools/make-icons.sh        # jockey.svg から 2 つの .ico を作り直す（ビルドには要らない）
@@ -473,6 +474,7 @@ sequenceDiagram
 | [ADR-0008](../adr/0008-settings-file-ini.md) | 設定ファイルは exe と同じフォルダの jockey.ini（自前の INI 風）にする | Accepted |
 | [ADR-0009](../adr/0009-single-instance.md) | 二重起動を名前付きミューテックスで判定し、メッセージ専用ウィンドウへ知らせる | Accepted |
 | [ADR-0010](../adr/0010-exit-confirm-task-dialog.md) | 終了の確認を、所有者のないモーダルのタスクダイアログで出す | Accepted |
+| [ADR-0011](../adr/0011-release-on-tag.md) | タグの push で GitHub Actions がリリースを作る | Accepted |
 
 
 ## 14. 反復ごとの実装の状況と暫定
