@@ -12,13 +12,14 @@ JocKey の文書を [Diátaxis](https://diataxis.fr/) の区分で並べる（DO
 
 | 文書 | 内容 |
 |---|---|
-| [要件の全体像](requirements/overview.md) | 目的、品質の要求（NFR-1〜NFR-5）、機能とリリースの区切り、機能横断の決めごと（OV-R-*） |
-| [F1 キー入力の表示](requirements/key-display.md) | キー・ショートカット・修飾キー・長押し・同時押しの表示の規則（R1） |
-| [F2 マウス操作の表示](requirements/mouse-display.md) | クリック・ダブルクリック・ホイールの表示の規則（R1） |
-| [F3 アプリの操作と設定ウィンドウ](requirements/app-control.md) | 常駐・トレイのメニュー・一時停止・二重起動・終了の確認（R1） |
-| [F4 見た目と位置の設定](requirements/appearance.md) | 表示先のモニタ・隅・文字サイズ（R1）と、R2 で足す見た目の設定、設定ファイルの読み書きの規則 |
-| [F5 連続入力のまとめ](requirements/input-grouping.md) | 文字入力・連打のまとめ（R2。未実装） |
+| [要件の全体像](requirements/overview.md) | 目的と製品の位置づけ、品質の要求（NFR-1〜NFR-5）、機能とリリースの区切り（R1〜R4）、機能横断の決めごと（OV-R-*） |
+| [F1 キー入力の表示](requirements/key-display.md) | キー・ショートカット・修飾キー・長押し・同時押しの表示の規則（R1。R2 で表記と同時表示数の上限を F4 の設定で変えられる） |
+| [F2 マウス操作の表示](requirements/mouse-display.md) | クリック・ダブルクリック・ホイールの表示の規則（R1。R2 でラベルの表記を F4 の設定で変えられる） |
+| [F3 アプリの操作と設定ウィンドウ](requirements/app-control.md) | 常駐・トレイのメニュー・一時停止・二重起動・終了の確認（R1）、設定ウィンドウに置く部品と知らせの欄・位置調整中の終了の確認・設定ウィンドウそのものの見た目と動き（R2）、描画の拡張の知らせと通信の確認の扱い（R4）。R2・R4 の部分は未実装 |
+| [F4 見た目と位置の設定](requirements/appearance.md) | 表示先のモニタ・隅・文字サイズと設定ファイルの読み書き（R1）、見本を見ながらの見た目・位置・表記・境目・背景画像・動き・上限の設定とテーマの保存・読み込み・インポート・エクスポート（R2。未実装） |
+| [F5 連続入力のまとめ](requirements/input-grouping.md) | 文字入力・連打のまとめ（R2。既定は無効。未実装） |
 | [F6 機密入力の非表示](requirements/privacy.md) | パスワードなどを映さない仕組み（R3。未実装） |
+| [F7 描画の拡張](requirements/render-extension.md) | HTML/CSS/JS で描くテーマ、表示列の受け渡し、通信の見張りと許可、機密入力の非表示中の扱い（R4。未実装） |
 | [要件とテストの対応表](requirements/traceability.md) | R1 の要件 ID ごとの、確かめるテストと実機での確認 |
 | [品質特性のシナリオ](quality.md) | NFR ごとの刺激・環境・応答・測定、目標値と結果、利用者が行う測定の手順 |
 | [構成](architecture/overview.md) | C4 の図、クレートとモジュール、公開 API、処理の流れ、スレッド、境界の守り方、実装の状況 |
